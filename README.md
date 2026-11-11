@@ -110,11 +110,17 @@ npm run build
 
 ## 数据维护
 
-默认站点维护在 [`src/data/sites.js`](./src/data/sites.js)，公网后台添加的公共站点存放在 Supabase。博客正文维护在 [`src/content/posts/`](./src/content/posts/) 的 Markdown 文件中；`src/data/posts.generated.js` 是构建产物，不要直接编辑。
+默认站点维护在 [`src/data/sites.js`](./src/data/sites.js)，公网后台添加的公共站点存放在 Supabase。博客正文维护在 [`src/content/posts/`](./src/content/posts/) 的 Markdown 文件中；`src/data/posts.generated.js` 是构建产物，不要直接编辑。首页搜索引擎通过管理员后台维护，保存在 Supabase；连接不可用时使用最近一次成功读取的列表或 [`src/data/search-engines.js`](./src/data/search-engines.js) 中的默认值。
+
+## 搜索引擎管理
+
+登录管理员后台后选择“搜索引擎”，可以添加、编辑、删除和上下移动项目，再点击“保存修改”。搜索链接使用 `{query}` 表示关键词，保存后首页刷新即可读取最新列表。不同管理员同时编辑时，后保存的旧版本会被拒绝，避免覆盖已有修改。至少保留一个搜索引擎。
+
+新部署时，在设置管理员后执行 [`supabase/search_engine_settings.sql`](./supabase/search_engine_settings.sql) 初始化表、权限和默认列表。脚本不会覆盖已有设置；访客只能读取，只有管理员可以更新。
 
 ## 公网博客管理
 
-登录 [超级后台](https://845864204.xyz/admin/) 后，切换到“博客”，即可新建、编辑、预览和删除文章。保存会提交对应的 Markdown 文件到本仓库 `main` 分支，并触发原有的 GitHub Pages 部署；页面分别显示保存结果和发布状态。
+登录 [管理员后台](https://845864204.xyz/admin/) 后，切换到“博客”，即可新建、编辑、预览和删除文章。保存会提交对应的 Markdown 文件到本仓库 `main` 分支，并触发原有的 GitHub Pages 部署；页面分别显示保存结果和发布状态。
 
 - 博客仍在 GitHub，不存放在 Supabase 数据库。Supabase Edge Function `admin-blog` 仅负责验证登录用户的 `admin_users.user_id` 权限、校验内容和代理指定仓库的操作。
 - 编辑使用文件 SHA 检查版本。遇到冲突或网络失败时保留编辑框内容，不强制覆盖仓库。删除文章不会自动删除图片，避免误删共享图片。

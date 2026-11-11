@@ -1,0 +1,10 @@
+.search-engine-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.search-engine-list { display: grid; gap: 10px; }
+.search-engine-row { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-soft); }
+.search-engine-details { display: grid; gap: 7px; min-width: 0; }
+.search-engine-details span { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.search-engine-actions .button { min-height: 36px; padding: 0 12px; font-size: .88rem; }
+.search-engine-help { font-size: .88rem; }
+.search-engine-layout .status[data-error="true"] { color: var(--danger); }
+.search-engine-layout button:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 480px) { .admin-tabs { flex-wrap: wrap; } .admin-tabs button { padding: 0 16px; } }

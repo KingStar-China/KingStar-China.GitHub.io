@@ -2,6 +2,7 @@ import { sites as rawSites } from "./data/sites.js";
 import { posts as rawPosts } from "./data/posts.js";
 import { siteMeta } from "./data/site.js";
 import { searchEngines as rawSearchEngines } from "./data/search-engines.js";
+import { buildSearchUrl, normalizeSearchEngines } from "./lib/search-engines.js";
 import { themes } from "./data/themes.js";
 import { getPostSearchScore, getSiteSearchScore, matchesPostQuery, matchesSiteQuery } from "./lib/search.js";
 import { formatPostReadingTime, getAdjacentPosts, getRelatedPosts } from "./lib/blog.js";
@@ -83,22 +84,11 @@ const STORAGE_KEYS = {
   userSites: "nav-tool.userSites",
   syncSession: "nav-tool.sync.session",
   searchEngine: "nav-tool.search.engine",
+  searchEngines: "nav-tool.search.engines",
   analyticsVisitorId: "nav-tool.analytics.visitorId",
 };
 
-const searchEngines = rawSearchEngines
-  .map((engine) => ({
-    id: String(engine.id || "").trim(),
-    label: String(engine.label || "").trim(),
-    priority: normalizeSearchEnginePriority(engine.priority),
-    placeholder: String(engine.placeholder || "").trim(),
-    urlTemplate: String(engine.urlTemplate || "").trim(),
-    buildUrl: (query) => String(engine.urlTemplate || "").replace(/{query}/g, encodeURIComponent(query)),
-  }))
-  .filter((engine) => engine.id && engine.label && engine.urlTemplate && Number.isInteger(engine.priority))
-  .sort((left, right) => left.priority - right.priority || left.label.localeCompare(right.label, "zh-CN"));
-
-const defaultSearchEngine = searchEngines[0]?.id || "baidu";
+let searchEngines = loadCachedSearchEngines() || normalizeSearchEngines(rawSearchEngines);
 const DEFAULT_THEME_PRESET = "aurora";
 const DEFAULT_THEME = "dark";
 const CURRENT_THEME_VERSION = "2";
@@ -215,7 +205,7 @@ const state = {
   },
   now: Date.now(),
   engineQuery: "",
-  searchEngine: loadStoredText(STORAGE_KEYS.searchEngine) || defaultSearchEngine,
+  searchEngine: loadStoredText(STORAGE_KEYS.searchEngine) || searchEngines[0].id,
   blogQuery: "",
   blogTag: "all",
   blogPage: 1,
@@ -229,6 +219,7 @@ const state = {
   activeHeadingId: "",
   pendingScrollTop: false,
 };
+state.searchEngine = getSearchEngineId(state.searchEngine);
 
 const root = document.querySelector("#app");
 const refs = {};
@@ -236,6 +227,7 @@ let commandFocusRetryId = 0;
 let lastTrackedPagePath = "";
 let publicSitesRetryTimer = 0;
 let publicSitesLoading = false;
+let searchEnginesLoading = false;
 let publicSitesLoaded = Boolean(cachedPublicSites);
 let syncSessionRefreshTimer = 0;
 let syncSessionRefreshPromise = null;
@@ -317,6 +309,7 @@ function schedulePostPaintStartup() {
       trackPageView();
     }
     loadRemotePublicSites();
+    loadRemoteSearchEngines();
     runAfterFirstPaint(() => {
       handlePasswordRecoveryRedirect().then((handled) => {
         if (!handled) {
@@ -1344,7 +1337,14 @@ function renderHeroSearch() {
         <button type="button" class="hero-search-panel__submit" data-action="submit-engine-search">搜索</button>
       </div>
       <div class="hero-search-panel__engines">
-        ${searchEngines.map((engine) => `
+        ${renderSearchEngineChips()}
+      </div>
+    </section>
+  `;
+}
+
+function renderSearchEngineChips() {
+  return searchEngines.map((engine) => `
           <button
             type="button"
             class="engine-chip ${state.searchEngine === engine.id ? "is-active" : ""}"
@@ -1354,10 +1354,7 @@ function renderHeroSearch() {
           >
             ${escapeHTML(engine.label)}
           </button>
-        `).join("")}
-      </div>
-    </section>
-  `;
+        `).join("");
 }
 
 function syncHeroSearchBox() {
@@ -3028,16 +3025,7 @@ function trackRecent(siteId) {
 }
 
 function getSearchEngineId(value) {
-  return searchEngines.some((engine) => engine.id === value) ? value : defaultSearchEngine;
-}
-
-function normalizeSearchEnginePriority(value) {
-  const priority = Number.parseInt(String(value ?? "").trim(), 10);
-  if (!Number.isInteger(priority) || priority < 1 || priority > 99) {
-    return null;
-  }
-
-  return priority;
+  return searchEngines.some((engine) => engine.id === value) ? value : searchEngines[0].id;
 }
 
 function getActiveSearchEngine() {
@@ -3052,7 +3040,7 @@ function submitEngineSearch() {
   }
 
   const engine = getActiveSearchEngine();
-  window.open(engine.buildUrl(query), "_blank", "noopener,noreferrer");
+  window.open(buildSearchUrl(engine, query), "_blank", "noopener,noreferrer");
 }
 
 function renderWorkbenchTodoItems() {
@@ -3170,11 +3158,13 @@ function handleVisibilityChange() {
 
   state.now = Date.now();
   syncWorkbenchClock();
+  loadRemoteSearchEngines();
   resumeSignedInSession("页面已恢复，用户站点已更新。", "页面已恢复，但暂时无法连接云端");
 }
 
 function handleNetworkOnline() {
   loadRemotePublicSites({ force: true });
+  loadRemoteSearchEngines();
   resumeSignedInSession("网络已恢复，用户站点已更新。", "网络已恢复，但暂时无法连接云端");
 }
 
@@ -3728,6 +3718,31 @@ async function loadRemotePublicSites({ retryIndex = 0, force = false } = {}) {
   }
 }
 
+async function loadRemoteSearchEngines() {
+  if (!SUPABASE_CONFIG.enabled || searchEnginesLoading) return;
+  searchEnginesLoading = true;
+  try {
+    const rows = await requestSupabaseRest(
+      "/rest/v1/search_engine_settings?id=eq.main&select=engines,revision",
+      { auth: false },
+    );
+    const next = Array.isArray(rows) && rows.length === 1 ? normalizeSearchEngines(rows[0].engines) : null;
+    if (!next) return;
+    searchEngines = next;
+    state.searchEngine = getSearchEngineId(state.searchEngine);
+    try { localStorage.setItem(STORAGE_KEYS.searchEngines, JSON.stringify(next)); } catch { /* Use this session's copy. */ }
+    const chips = refs.heroSearch?.querySelector(".hero-search-panel__engines");
+    if (chips) {
+      chips.innerHTML = renderSearchEngineChips();
+      syncHeroSearchBox();
+    }
+  } catch {
+    // Keep the last valid cached or bundled configuration when the service is unavailable.
+  } finally {
+    searchEnginesLoading = false;
+  }
+}
+
 function scheduleRemotePublicSitesRetry(retryIndex) {
   if (publicSitesRetryTimer || retryIndex >= REMOTE_PUBLIC_SITES_RETRY_DELAYS.length) {
     return;
@@ -4086,6 +4101,14 @@ function applyPersonalDataSnapshot(snapshot) {
   localStorage.setItem(STORAGE_KEYS.workbenchTodos, JSON.stringify(data.workbenchTodos));
   localStorage.setItem(STORAGE_KEYS.personalUpdatedAt, new Date().toISOString());
   persistCurrentPersonalDataAccount();
+}
+
+function loadCachedSearchEngines() {
+  try {
+    return normalizeSearchEngines(JSON.parse(localStorage.getItem(STORAGE_KEYS.searchEngines) || "null"));
+  } catch {
+    return null;
+  }
 }
 
 function loadCachedPublicSites() {

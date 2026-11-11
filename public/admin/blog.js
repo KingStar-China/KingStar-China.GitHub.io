@@ -1,6 +1,6 @@
 import { createMarkdownEditor } from "./markdown-editor.js?v=20260904-mode-toggle";
 
-export function createBlogManager({ root, tabs, sitesPanel, request, toast }) {
+export function createBlogManager({ root, tabs, sitesPanel, searchEnginesPanel, onSearchEngines, request, toast }) {
   let posts = [];
   let current = null;
   let baseline = "";
@@ -223,7 +223,8 @@ export function createBlogManager({ root, tabs, sitesPanel, request, toast }) {
   function setSection(section) {
     const blogVisible = section === "blog";
     root.classList.toggle("hidden", !blogVisible);
-    sitesPanel.classList.toggle("hidden", blogVisible);
+    sitesPanel.classList.toggle("hidden", section !== "sites");
+    searchEnginesPanel?.classList.toggle("hidden", section !== "search-engines");
     tabs.querySelectorAll("[data-admin-section]").forEach((button) => {
       const selected = button.dataset.adminSection === section;
       button.setAttribute("aria-selected", String(selected));
@@ -231,6 +232,7 @@ export function createBlogManager({ root, tabs, sitesPanel, request, toast }) {
     });
     if (blogVisible && !loaded) run(loadPosts);
     if (blogVisible) checkPublish(Boolean(publishCommit));
+    if (section === "search-engines") onSearchEngines?.();
   }
 
   async function checkPublish(repeat = false) {
