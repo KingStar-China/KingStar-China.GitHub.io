@@ -3,11 +3,12 @@ const SETTINGS_PATH = "/rest/v1/search_engine_settings";
 export function prepareEngineList(items) {
   if (!Array.isArray(items) || items.length < 1 || items.length > 99) throw new Error("请保留 1 到 99 个搜索引擎。");
   const ids = new Set();
-  return items.map((item, index) => {
+  const result = items.map((item, index) => {
     const id = String(item?.id || "").trim();
     const label = String(item?.label || "").trim();
     const placeholder = String(item?.placeholder || "").trim();
     const urlTemplate = String(item?.urlTemplate || "").trim();
+    if (item?.hidden !== undefined && typeof item.hidden !== "boolean") throw new Error("搜索引擎的显示状态无效，请刷新后重试。");
     if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(id) || ids.has(id)) throw new Error("搜索引擎 ID 无效或重复，请刷新后重试。");
     if (!label || label.length > 60) throw new Error("请输入不超过 60 个字的名称。");
     if (!placeholder || placeholder.length > 200) throw new Error("请输入不超过 200 个字的搜索提示词。");
@@ -17,8 +18,10 @@ export function prepareEngineList(items) {
       if (!["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password) throw new Error();
     } catch { throw new Error("搜索链接必须是有效的 http 或 https 地址，且包含 {query}。"); }
     ids.add(id);
-    return { id, label, priority: index + 1, placeholder, urlTemplate };
+    return { id, label, priority: index + 1, placeholder, urlTemplate, hidden: item.hidden === true };
   });
+  if (!result.some((item) => !item.hidden)) throw new Error("首页至少需要显示一个搜索引擎。");
+  return result;
 }
 
 export function createSearchEnginesManager({ root, request, toast }) {
@@ -40,7 +43,7 @@ export function createSearchEnginesManager({ root, request, toast }) {
       <article class="panel card">
         <div class="search-engine-heading"><div><p class="eyebrow">SEARCH ENGINES</p><h2>首页搜索引擎</h2></div>
           <button class="button" type="button" data-engine-action="reload">刷新</button></div>
-        <p class="muted">按列表顺序显示。编辑、删除或调整顺序后，请保存修改。</p>
+        <p class="muted">按列表顺序显示，隐藏的项目仍保留在后台。修改后请保存。</p>
         <div class="search-engine-list" data-engine-role="list"></div>
         <div class="actions"><button class="button primary" type="button" data-engine-action="save">保存修改</button></div>
         <p class="status" data-engine-role="status" role="status" aria-live="polite"></p>
@@ -79,11 +82,12 @@ export function createSearchEnginesManager({ root, request, toast }) {
   }
   function render() {
     byRole("list").innerHTML = entries.map((engine, index) => `
-      <div class="search-engine-row">
-        <div class="search-engine-details"><strong>${index + 1}. ${escapeHtml(engine.label)}</strong><span>${escapeHtml(engine.urlTemplate)}</span></div>
+      <div class="search-engine-row${engine.hidden ? " is-hidden" : ""}">
+        <div class="search-engine-details"><strong>${index + 1}. ${escapeHtml(engine.label)}${engine.hidden ? ' <span class="search-engine-badge">已隐藏</span>' : ""}</strong><span>${escapeHtml(engine.urlTemplate)}</span></div>
         <div class="actions search-engine-actions">
           <button class="button" type="button" data-engine-action="up" data-engine-index="${index}" aria-label="上移 ${escapeHtml(engine.label)}" ${index === 0 ? "disabled" : ""}>上移</button>
           <button class="button" type="button" data-engine-action="down" data-engine-index="${index}" aria-label="下移 ${escapeHtml(engine.label)}" ${index === entries.length - 1 ? "disabled" : ""}>下移</button>
+          <button class="button" type="button" data-engine-action="toggle" data-engine-index="${index}" aria-label="${engine.hidden ? "显示" : "隐藏"} ${escapeHtml(engine.label)}">${engine.hidden ? "显示" : "隐藏"}</button>
           <button class="button" type="button" data-engine-action="edit" data-engine-index="${index}">编辑</button>
           <button class="button danger" type="button" data-engine-action="delete" data-engine-index="${index}">删除</button>
         </div>
@@ -111,7 +115,7 @@ export function createSearchEnginesManager({ root, request, toast }) {
     if (editingId) {
       const index = next.findIndex((engine) => engine.id === editingId);
       if (index < 0) throw new Error("该搜索引擎已不在列表中，请重新选择。");
-      next[index] = item;
+      next[index] = { ...next[index], ...item };
     } else next.push(item);
     entries = prepareEngineList(next);
     resetForm();
@@ -202,12 +206,16 @@ export function createSearchEnginesManager({ root, request, toast }) {
     }
     if (action === "delete") {
       if (entries.length === 1) { setStatus("请至少保留一个搜索引擎。", true); return; }
+      if (!entries[index].hidden && entries.filter((engine) => !engine.hidden).length === 1) { setStatus("首页至少需要显示一个搜索引擎。", true); return; }
       if (!window.confirm(`确定从列表删除“${entries[index].label}”吗？`)) return;
       if (editingId === entries[index].id) resetForm();
       entries.splice(index, 1);
     } else if (action === "up" || action === "down") {
       const other = index + (action === "up" ? -1 : 1);
       [entries[index], entries[other]] = [entries[other], entries[index]];
+    } else if (action === "toggle") {
+      if (!entries[index].hidden && entries.filter((engine) => !engine.hidden).length === 1) { setStatus("首页至少需要显示一个搜索引擎。", true); return; }
+      entries[index] = { ...entries[index], hidden: !entries[index].hidden };
     } else return;
     entries = prepareEngineList(entries);
     render();

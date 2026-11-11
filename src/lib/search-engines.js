@@ -13,16 +13,26 @@ export function normalizeSearchEngines(value) {
     const priority = item.priority;
     if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(id) || ids.has(id) || !label || label.length > 60
       || !placeholder || placeholder.length > 200 || urlTemplate.length > 2000 || !urlTemplate.includes("{query}")
-      || !Number.isInteger(priority) || priority < 1 || priority > 99 || priorities.has(priority)) return null;
+      || !Number.isInteger(priority) || priority < 1 || priority > 99 || priorities.has(priority)
+      || (item.hidden !== undefined && typeof item.hidden !== "boolean")) return null;
     try {
       const url = new URL(urlTemplate.replace(/{query}/g, "test"));
       if (!["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password) return null;
     } catch { return null; }
     ids.add(id);
     priorities.add(priority);
-    result.push({ id, label, placeholder, urlTemplate, priority });
+    result.push({ id, label, placeholder, urlTemplate, priority, hidden: item.hidden === true });
   }
-  return result.sort((a, b) => a.priority - b.priority);
+  return result.some((engine) => !engine.hidden) ? result.sort((a, b) => a.priority - b.priority) : null;
+}
+
+export function getVisibleSearchEngines(engines) {
+  return engines.filter((engine) => !engine.hidden);
+}
+
+export function selectSearchEngine(engines, id) {
+  const visible = getVisibleSearchEngines(engines);
+  return visible.find((engine) => engine.id === id) || visible[0];
 }
 
 export function buildSearchUrl(engine, query) {

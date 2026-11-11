@@ -2,7 +2,7 @@ import { sites as rawSites } from "./data/sites.js";
 import { posts as rawPosts } from "./data/posts.js";
 import { siteMeta } from "./data/site.js";
 import { searchEngines as rawSearchEngines } from "./data/search-engines.js";
-import { buildSearchUrl, normalizeSearchEngines } from "./lib/search-engines.js";
+import { buildSearchUrl, getVisibleSearchEngines, normalizeSearchEngines, selectSearchEngine } from "./lib/search-engines.js";
 import { themes } from "./data/themes.js";
 import { getPostSearchScore, getSiteSearchScore, matchesPostQuery, matchesSiteQuery } from "./lib/search.js";
 import { formatPostReadingTime, getAdjacentPosts, getRelatedPosts } from "./lib/blog.js";
@@ -205,7 +205,7 @@ const state = {
   },
   now: Date.now(),
   engineQuery: "",
-  searchEngine: loadStoredText(STORAGE_KEYS.searchEngine) || searchEngines[0].id,
+  searchEngine: loadStoredText(STORAGE_KEYS.searchEngine) || selectSearchEngine(searchEngines).id,
   blogQuery: "",
   blogTag: "all",
   blogPage: 1,
@@ -1344,7 +1344,7 @@ function renderHeroSearch() {
 }
 
 function renderSearchEngineChips() {
-  return searchEngines.map((engine) => `
+  return getVisibleSearchEngines(searchEngines).map((engine) => `
           <button
             type="button"
             class="engine-chip ${state.searchEngine === engine.id ? "is-active" : ""}"
@@ -3025,11 +3025,11 @@ function trackRecent(siteId) {
 }
 
 function getSearchEngineId(value) {
-  return searchEngines.some((engine) => engine.id === value) ? value : searchEngines[0].id;
+  return selectSearchEngine(searchEngines, value).id;
 }
 
 function getActiveSearchEngine() {
-  return searchEngines.find((engine) => engine.id === state.searchEngine) || searchEngines[0];
+  return selectSearchEngine(searchEngines, state.searchEngine);
 }
 
 function submitEngineSearch() {

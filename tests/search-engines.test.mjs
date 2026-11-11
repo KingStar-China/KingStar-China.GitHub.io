@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { searchEngines } from "../src/data/search-engines.js";
-import { normalizeSearchEngines, buildSearchUrl } from "../src/lib/search-engines.js";
+import { normalizeSearchEngines, buildSearchUrl, getVisibleSearchEngines, selectSearchEngine } from "../src/lib/search-engines.js";
 import { createSearchEnginesManager, prepareEngineList } from "../public/admin/search-engines.js";
 
 test("默认数据、数据库初始列表和元宝搜索地址一致", async () => {
@@ -19,13 +19,28 @@ test("默认数据、数据库初始列表和元宝搜索地址一致", async ()
 
 test("首页拒绝不完整、重复或不安全的远端列表并按优先级排序", () => {
   const entries = structuredClone(searchEngines);
-  assert.deepEqual(normalizeSearchEngines([...entries].reverse()), entries);
+  assert.deepEqual(normalizeSearchEngines([...entries].reverse()), entries.map((entry) => ({ ...entry, hidden: false })));
   assert.equal(normalizeSearchEngines([]), null);
   assert.equal(normalizeSearchEngines([{ ...entries[0], urlTemplate: "javascript:alert({query})" }]), null);
   assert.equal(normalizeSearchEngines([{ ...entries[0], urlTemplate: "https://user:secret@example.com/?q={query}" }]), null);
   assert.equal(normalizeSearchEngines([{ ...entries[0], urlTemplate: "https://example.com/" }]), null);
   assert.equal(normalizeSearchEngines([entries[0], { ...entries[1], id: entries[0].id }]), null);
   assert.equal(normalizeSearchEngines([entries[0], { ...entries[1], priority: entries[0].priority }]), null);
+  assert.equal(normalizeSearchEngines([{ ...entries[0], hidden: "false" }]), null);
+  assert.equal(normalizeSearchEngines(entries.map((entry) => ({ ...entry, hidden: true }))), null);
+});
+
+test("隐藏的引擎不会显示或被选中，恢复显示后仍保留原有排序", () => {
+  const entries = structuredClone(searchEngines);
+  entries[1].hidden = true;
+  const normalized = normalizeSearchEngines(entries);
+  assert.equal(normalized[1].id, entries[1].id);
+  assert.equal(normalized[1].hidden, true);
+  assert.equal(getVisibleSearchEngines(normalized).some((engine) => engine.id === entries[1].id), false);
+  assert.equal(selectSearchEngine(normalized, entries[1].id).id, entries[0].id);
+  assert.equal(selectSearchEngine(normalized, entries[2].id).id, entries[2].id);
+  normalized[1].hidden = false;
+  assert.equal(getVisibleSearchEngines(normalized)[1].id, entries[1].id);
 });
 
 test("后台重新排序并校验项目，不允许删除最后一个或保存无效模板", () => {
@@ -36,6 +51,7 @@ test("后台重新排序并校验项目，不允许删除最后一个或保存�
   assert.throws(() => prepareEngineList([]), /1 到 99/);
   assert.throws(() => prepareEngineList([{ ...entries[0], urlTemplate: "https://example.com/" }]), /\{query\}/);
   assert.throws(() => prepareEngineList([entries[0], entries[0]]), /重复/);
+  assert.throws(() => prepareEngineList([{ ...entries[0], hidden: true }]), /至少需要显示一个/);
 });
 
 // The admin's event handlers run against a small DOM double; no remote records are changed.
@@ -82,6 +98,8 @@ test("后台添加、移动、编辑、删除并保存；版本冲突时保留�
     listeners["form:submit"]({ preventDefault() {} });
     assert.match(roles.list.innerHTML, /测试搜索/);
     click("up", 8);
+    click("toggle", 7);
+    assert.match(roles.list.innerHTML, /已隐藏/);
     click("edit", 7);
     input({ label: "修改后的搜索" });
     listeners["form:submit"]({ preventDefault() {} });
@@ -89,9 +107,21 @@ test("后台添加、移动、编辑、删除并保存；版本冲突时保留�
     click("save");
     await settle();
     assert.equal(serverEntries[7].label, "修改后的搜索");
+    assert.equal(serverEntries[7].hidden, true, "编辑已隐藏的引擎不能恢复显示");
     assert.equal(serverEntries.length, 8);
     assert.equal(serverRevision, 2);
     assert.match(roles.status.textContent, /已保存/);
+    click("toggle", 7);
+    click("save");
+    await settle();
+    assert.equal(serverEntries[7].hidden, false);
+    assert.equal(serverRevision, 3);
+    for (let index = 1; index < 8; index++) click("toggle", index);
+    click("toggle", 0);
+    assert.match(roles.status.textContent, /至少需要显示一个/);
+    click("delete", 0);
+    assert.match(roles.status.textContent, /至少需要显示一个/);
+    for (let index = 1; index < 8; index++) click("toggle", index);
     click("up", 1);
     conflict = true;
     click("save");
