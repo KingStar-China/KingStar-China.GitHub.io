@@ -1,4 +1,5 @@
 import { getCategorySites, getCategoryVisibilityCandidates, isPrivateOnlyCategory } from "../features/user-sites.js";
+import { getSitePriorityKey, sortByPriority } from "../features/site-order.js";
 
 export function renderUserPage({ state, escapeHTML, getHost, renderSiteCard, categoryOrder, allSites, previewLimit = 4 }) {
   if (!state.sync.signedIn) {
@@ -141,7 +142,8 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
   const managedSites = state.sync.isAdmin ? allSites : state.userSites;
   const categoryOptions = getUserSiteCategories(categoryOrder, managedSites);
   const tagOptions = getUserSiteTags(allSites);
-  const filteredSites = getFilteredUserSites(state, managedSites);
+  const groups = getUserSiteGroups(state, managedSites);
+  const filteredSites = groups.flatMap((group) => group.sites);
   const filterCategories = getUserSiteCategories([], managedSites);
 
   return `
@@ -183,7 +185,7 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
           </select>
           <span class="workbench-helper">匹配 ${filteredSites.length} / ${managedSites.length}</span>
         </div>
-        ${filteredSites.length > 0 ? renderUserSitesList({ sites: filteredSites, allSites, managedSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin, busy: state.sync.busy, previewLimit }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
+        ${filteredSites.length > 0 ? renderUserSitesList({ groups, allSites, managedSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin, busy: state.sync.busy, previewLimit }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
       ` : `
         <div class="user-sites-empty">
           <h3>${state.sync.isAdmin ? "还没有网站" : "还没有个人网站"}</h3>
@@ -369,9 +371,7 @@ function getUserDisplayName(state) {
   return state.sync.userEmail || state.sync.email || "我的账号";
 }
 
-function renderUserSitesList({ sites, allSites, managedSites, escapeHTML, renderSiteCard, isAdmin, busy, previewLimit }) {
-  const groups = groupUserSitesByCategory(sites);
-
+function renderUserSitesList({ groups, allSites, managedSites, escapeHTML, renderSiteCard, isAdmin, busy, previewLimit }) {
   return `
     <div class="user-site-list">
       ${groups.map((group) => `
@@ -381,6 +381,7 @@ function renderUserSitesList({ sites, allSites, managedSites, escapeHTML, render
               <p class="section-head__eyebrow">${isAdmin ? "WEBSITES" : "CUSTOM SITES"}</p>
               <div class="user-site-category__heading">
                 <h2${isPrivateOnlyCategory(allSites, group.title) ? ' class="category-title--private" title="仅包含私密网站"' : ""}>${escapeHTML(group.title)}</h2>
+                <button type="button" class="user-page-button user-page-button--secondary" data-action="pin-category" data-value="${escapeHTML(group.title)}" aria-label="置顶分类 ${escapeHTML(group.title)}" ${busy ? "disabled" : ""}>置顶</button>
                 <button type="button" class="user-page-button user-page-button--secondary" data-action="rename-category" data-value="${escapeHTML(group.title)}" aria-label="修改分类 ${escapeHTML(group.title)}" ${busy ? "disabled" : ""}>改名</button>
               </div>
             </div>
@@ -403,7 +404,9 @@ function renderUserSitesList({ sites, allSites, managedSites, escapeHTML, render
 }
 
 export function getUserSiteGroups(state, sites) {
-  return groupUserSitesByCategory(getFilteredUserSites(state, sites));
+  const groups = groupUserSitesByCategory(getFilteredUserSites(state, sites))
+    .map((group) => ({ ...group, sites: sortByPriority(group.sites, state.sitePinOrder, getSitePriorityKey) }));
+  return sortByPriority(groups, state.categoryPinOrder, (group) => group.title);
 }
 
 function getFilteredUserSites(state, sites) {

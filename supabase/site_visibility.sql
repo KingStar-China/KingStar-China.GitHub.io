@@ -23,6 +23,10 @@ declare
   v_tags text[];
   v_aliases text[];
   v_deleted integer;
+  v_has_order_pins boolean := to_regclass('public.navigation_order_pins') is not null;
+  v_site_pin timestamptz;
+  v_category_pin timestamptz;
+  v_had_public_category boolean;
 begin
   -- SECURITY INVOKER keeps both tables' RLS in force. The extra check limits
   -- visibility changes to administrators, including private-to-public moves.
@@ -59,19 +63,49 @@ begin
     if not found then
       raise exception '网站已被修改或删除，请刷新后重试。' using errcode = '40001';
     end if;
+    if v_has_order_pins then
+      select pinned_at into v_site_pin from public.navigation_order_pins
+      where scope = 'global' and item_type = 'site' and item_key = v_public.id for update;
+      select pinned_at into v_category_pin from public.navigation_order_pins
+      where scope = 'global' and item_type = 'category' and item_key = v_public.category for update;
+    end if;
     insert into public.user_sites as target
       (id, user_id, name, url, category, tags, aliases, icon, description, created_at, updated_at, source_public_sort_order)
     values
       (v_public.id, v_user_id, p_site->>'name', p_site->>'url', p_site->>'category', v_tags, v_aliases,
        p_site->>'icon', p_site->>'description', v_public.created_at, clock_timestamp(), v_public.sort_order)
     returning to_jsonb(target) into v_result;
+    if v_has_order_pins and v_site_pin is not null then
+      delete from public.navigation_order_pins where scope = 'global' and item_type = 'site' and item_key = v_public.id;
+    end if;
     delete from public.public_sites where id = v_public.id;
     get diagnostics v_deleted = row_count;
+    if v_has_order_pins and v_site_pin is not null then
+      insert into public.navigation_order_pins as pin (scope, owner_id, item_type, item_key, pinned_at)
+      values ('personal', v_user_id, 'site', v_public.id, v_site_pin)
+      on conflict (owner_id, item_type, item_key) where scope = 'personal'
+      do update set pinned_at = greatest(pin.pinned_at, excluded.pinned_at);
+    end if;
+    if v_has_order_pins and v_category_pin is not null
+      and not exists (select 1 from public.public_sites where category = v_public.category)
+      and exists (select 1 from public.user_sites where user_id = v_user_id and category = v_public.category) then
+      insert into public.navigation_order_pins as pin (scope, owner_id, item_type, item_key, pinned_at)
+      values ('personal', v_user_id, 'category', v_public.category, v_category_pin)
+      on conflict (owner_id, item_type, item_key) where scope = 'personal'
+      do update set pinned_at = greatest(pin.pinned_at, excluded.pinned_at);
+    end if;
   else
     select * into v_private from public.user_sites
     where id = p_site_id and user_id = v_user_id and updated_at = p_expected_updated_at for update;
     if not found then
       raise exception '网站已被修改或删除，请刷新后重试。' using errcode = '40001';
+    end if;
+    if v_has_order_pins then
+      select pinned_at into v_site_pin from public.navigation_order_pins
+      where scope = 'personal' and owner_id = v_user_id and item_type = 'site' and item_key = v_private.id for update;
+      select pinned_at into v_category_pin from public.navigation_order_pins
+      where scope = 'personal' and owner_id = v_user_id and item_type = 'category' and item_key = v_private.category for update;
+      select exists (select 1 from public.public_sites where category = p_site->>'category') into v_had_public_category;
     end if;
     insert into public.public_sites as target
       (id, name, url, category, tags, aliases, icon, description, sort_order, created_at, updated_at)
@@ -82,6 +116,19 @@ begin
     returning to_jsonb(target) into v_result;
     delete from public.user_sites where id = v_private.id and user_id = v_user_id;
     get diagnostics v_deleted = row_count;
+    if v_has_order_pins and v_site_pin is not null then
+      insert into public.navigation_order_pins as pin (scope, item_type, item_key, pinned_at)
+      values ('global', 'site', v_private.id, v_site_pin)
+      on conflict (item_type, item_key) where scope = 'global'
+      do update set pinned_at = greatest(pin.pinned_at, excluded.pinned_at);
+    end if;
+    if v_has_order_pins and v_category_pin is not null and not v_had_public_category
+      and v_private.category = p_site->>'category' then
+      insert into public.navigation_order_pins as pin (scope, item_type, item_key, pinned_at)
+      values ('global', 'category', v_private.category, v_category_pin)
+      on conflict (item_type, item_key) where scope = 'global'
+      do update set pinned_at = greatest(pin.pinned_at, excluded.pinned_at);
+    end if;
   end if;
 
   if v_deleted <> 1 then

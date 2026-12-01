@@ -21,6 +21,9 @@ declare
   v_public_count integer;
   v_private_count integer;
   v_expected_count integer;
+  v_has_order_pins boolean := to_regclass('public.navigation_order_pins') is not null;
+  v_global_pin timestamptz;
+  v_personal_pin timestamptz;
 begin
   if v_user_id is null then
     raise exception '请先登录。' using errcode = '42501';
@@ -64,6 +67,23 @@ begin
     end if;
   end if;
 
+  -- Move the caller's category order in the same transaction as the rename.
+  if v_has_order_pins then
+    if v_is_admin then
+      select pinned_at into v_global_pin from public.navigation_order_pins
+      where scope = 'global' and item_type = 'category' and item_key = p_category for update;
+      if v_global_pin is not null then
+        delete from public.navigation_order_pins where scope = 'global' and item_type = 'category' and item_key = p_category;
+      end if;
+    end if;
+    select pinned_at into v_personal_pin from public.navigation_order_pins
+    where scope = 'personal' and owner_id = v_user_id and item_type = 'category' and item_key = p_category for update;
+    if v_personal_pin is not null then
+      delete from public.navigation_order_pins
+      where scope = 'personal' and owner_id = v_user_id and item_type = 'category' and item_key = p_category;
+    end if;
+  end if;
+
   for v_expected in
     select item from jsonb_array_elements(p_expected_sites) as e(item) order by item->>'source', item->>'id'
   loop
@@ -94,6 +114,20 @@ begin
     if v_count <> 0 then
       raise exception '分类中的网站已变化，请刷新后重试。' using errcode = '40001';
     end if;
+  end if;
+  if v_has_order_pins and v_global_pin is not null
+    and exists (select 1 from public.public_sites where category = p_new_category) then
+    insert into public.navigation_order_pins as pin (scope, item_type, item_key, pinned_at)
+    values ('global', 'category', p_new_category, v_global_pin)
+    on conflict (item_type, item_key) where scope = 'global'
+    do update set pinned_at = greatest(pin.pinned_at, excluded.pinned_at);
+  end if;
+  if v_has_order_pins and v_personal_pin is not null
+    and exists (select 1 from public.user_sites where user_id = v_user_id and category = p_new_category) then
+    insert into public.navigation_order_pins as pin (scope, owner_id, item_type, item_key, pinned_at)
+    values ('personal', v_user_id, 'category', p_new_category, v_personal_pin)
+    on conflict (owner_id, item_type, item_key) where scope = 'personal'
+    do update set pinned_at = greatest(pin.pinned_at, excluded.pinned_at);
   end if;
   return v_result;
 end;

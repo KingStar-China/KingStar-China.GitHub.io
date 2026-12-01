@@ -232,6 +232,20 @@ test("普通用户筛选私密网站时，分类颜色仍考虑同分类的公�
   assert.match(privateOnly, /<h2 class="category-title--private" title="仅包含私密网站">外网<\/h2>/);
 });
 
+test("网站置顶只调整所属分类，分类置顶独立调整分类顺序", () => {
+  const sites = [
+    { id: "a1", name: "A 一", url: "https://a.example/", category: "A", tags: [], aliases: [], source: "public" },
+    { id: "a2", name: "A 二", url: "https://a2.example/", category: "A", tags: [], aliases: [], source: "user" },
+    { id: "b1", name: "B 一", url: "https://b.example/", category: "B", tags: [], aliases: [], source: "public" },
+  ];
+  const state = { userSiteQuery: "", userSiteCategory: "all", sitePinOrder: ["public:b1", "private:a2"], categoryPinOrder: [] };
+  let groups = getUserSiteGroups(state, sites);
+  assert.deepEqual(groups.map((group) => group.title), ["A", "B"]);
+  assert.deepEqual(groups[0].sites.map((site) => site.id), ["a2", "a1"]);
+  groups = getUserSiteGroups({ ...state, categoryPinOrder: ["B"] }, sites);
+  assert.deepEqual(groups.map((group) => group.title), ["B", "A"]);
+});
+
 function renderTestUserPage(stateOverrides = {}, allSitesOverride) {
   const userSite = {
     id: "user-site-1",

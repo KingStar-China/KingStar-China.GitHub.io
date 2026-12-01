@@ -1,6 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getCategoryVisibilityCandidates, isPrivateOnlyCategory, mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "../src/features/user-sites.js";
+import { getOrderPriorities, getSitePriorityKey, mergeOrderPins, normalizeOrderPins, sortByPriority } from "../src/features/site-order.js";
+
+test("置顶只是移到最前，后置顶的排第一，之前的顺延", () => {
+  const sites = [{ id: "a", source: "public" }, { id: "b", source: "public" }, { id: "c", source: "user" }, { id: "d", source: "user" }];
+  const pin = (key, time) => ({ scope: "global", owner_id: null, item_type: "site", item_key: key, pinned_at: `2026-01-01T00:00:00.${time}+00:00` });
+  let pins = mergeOrderPins([], [pin("a", "100001"), pin("b", "100002")]);
+  assert.deepEqual(sortByPriority(sites, getOrderPriorities(pins, []).sites, getSitePriorityKey).map((site) => site.id), ["b", "a", "c", "d"]);
+  pins = mergeOrderPins(pins, [pin("a", "100003")]);
+  assert.deepEqual(sortByPriority(sites, getOrderPriorities(pins, []).sites, getSitePriorityKey).map((site) => site.id), ["a", "b", "c", "d"]);
+});
+
+test("公共与本人私密置顶按时间合并，忽略其他账号和无效数据", () => {
+  const global = [{ scope: "global", owner_id: null, item_type: "category", item_key: "公共", pinned_at: "2026-01-01T00:00:00.100000Z" }];
+  const personal = [
+    { scope: "personal", owner_id: "me", item_type: "category", item_key: "私密", pinned_at: "2026-01-01T00:00:00.200000Z" },
+    { scope: "personal", owner_id: "other", item_type: "site", item_key: "secret", pinned_at: "2026-01-01T00:00:00Z" },
+    { scope: "personal", owner_id: "me", item_type: "site", item_key: "bad", pinned_at: "invalid" },
+  ];
+  const normalized = normalizeOrderPins(personal, "personal", "me");
+  assert.equal(normalized.length, 1);
+  assert.deepEqual(getOrderPriorities(global, normalized).categories, ["私密", "公共"]);
+  assert.deepEqual(getOrderPriorities(global, normalized).sites, []);
+});
 
 test("分类只有全部为私密网站时才使用私密分类颜色", () => {
   const sites = [

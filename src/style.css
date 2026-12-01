@@ -1685,6 +1685,34 @@ a {
   margin-top: auto;
 }
 
+.site-card__actions--managed {
+  display: flex;
+  gap: 8px;
+}
+
+.site-card__actions--managed .site-card__link {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.site-card__pin {
+  min-width: 64px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--chip);
+  color: var(--heading);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.site-card__pin:disabled {
+  opacity: 0.62;
+  cursor: wait;
+}
+
 .site-card__link {
   display: inline-flex;
   align-items: center;

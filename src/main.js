@@ -33,6 +33,7 @@ import {
   revokeSupabaseSession,
 } from "./features/supabase.js";
 import { getCategorySites, getCategoryVisibilityCandidates, isPrivateOnlyCategory, mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "./features/user-sites.js";
+import { getOrderPriorities, getSitePriorityKey, mergeOrderPins, normalizeOrderPins, sortByPriority } from "./features/site-order.js";
 import { buildPageViewEvent, getAnalyticsVisitorId } from "./features/analytics.js";
 import { getUserSiteGroups, renderUserPage as renderUserPageView, renderUserSiteModal as renderUserSiteModalView } from "./pages/user.js";
 
@@ -80,6 +81,8 @@ const STORAGE_KEYS = {
   personalUpdatedAt: "nav-tool.personal.updatedAt",
   personalOwner: "nav-tool.personal.owner",
   personalAccountPrefix: "nav-tool.personal.account.",
+  globalOrderPins: "nav-tool.order.global",
+  personalOrderPinsPrefix: "nav-tool.order.account.",
   publicSites: "nav-tool.publicSites",
   userSites: "nav-tool.userSites",
   syncSession: "nav-tool.sync.session",
@@ -169,6 +172,8 @@ const state = {
   workbenchTodos: loadTodoList(STORAGE_KEYS.workbenchTodos),
   workbenchTodoDraft: "",
   userSites: [],
+  sitePinOrder: [],
+  categoryPinOrder: [],
   userSiteQuery: "",
   userSiteCategory: "all",
   userSiteEditingId: "",
@@ -227,6 +232,12 @@ const state = {
   pendingScrollTop: false,
 };
 state.searchEngine = getSearchEngineId(state.searchEngine);
+let globalOrderPins = loadCachedOrderPins(STORAGE_KEYS.globalOrderPins, "global");
+let personalOrderPins = [];
+let orderMutationGeneration = 0;
+let globalOrderLoadGeneration = 0;
+let personalOrderLoadGeneration = 0;
+updateOrderPriorities();
 
 const root = document.querySelector("#app");
 const refs = {};
@@ -320,6 +331,7 @@ function schedulePostPaintStartup() {
     }
     loadRemotePublicSites();
     loadRemoteSearchEngines();
+    loadGlobalOrderPins();
     runAfterFirstPaint(() => {
       handlePasswordRecoveryRedirect().then((handled) => {
         if (!handled) {
@@ -797,6 +809,16 @@ function handleClick(event) {
 
     if (action === "set-category-visibility" && value) {
       setCategoryVisibility(value, actionButton.dataset.visibility);
+      return;
+    }
+
+    if (action === "pin-category" && value) {
+      pinCategory(value);
+      return;
+    }
+
+    if (action === "pin-site" && siteId) {
+      pinSite(siteId, siteSource, Boolean(actionButton.closest(".category-modal")));
       return;
     }
 
@@ -2265,7 +2287,7 @@ function renderSiteCard(site) {
           ${site.tags.map((tag) => `<span class="tag">${escapeHTML(tag)}</span>`).join("")}
         </div>
       </div>
-      <div class="site-card__actions">
+      <div class="site-card__actions${canEditSite ? " site-card__actions--managed" : ""}">
         <a
           class="site-card__link"
           href="${escapeHTML(site.url)}"
@@ -2275,6 +2297,7 @@ function renderSiteCard(site) {
         >
           打开站点
         </a>
+        ${canEditSite ? `<button type="button" class="site-card__pin" data-action="pin-site" data-site-id="${escapeHTML(site.id)}" data-site-source="${siteSource}" aria-label="置顶网站 ${escapeHTML(site.name)}" ${state.sync.busy ? "disabled" : ""}>置顶</button>` : ""}
       </div>
     </article>
   `;
@@ -2487,7 +2510,7 @@ function renderCategoryFilters() {
   const totalVisible = getVisibleSites({ ignoreCategory: true }).length;
   const items = [{ value: "all", label: "全部分类", count: totalVisible }];
 
-  for (const category of categoryOrder) {
+  for (const category of sortByPriority(categoryOrder, state.categoryPinOrder, (item) => item)) {
     items.push({
       value: category,
       label: category,
@@ -2931,7 +2954,7 @@ function getGroupedSites(visibleSites) {
     .map((category) => ({
       label: "CATEGORY",
       title: category,
-      sites: visibleSites.filter((site) => site.category === category),
+      sites: sortByPriority(visibleSites.filter((site) => site.category === category), state.sitePinOrder, getSitePriorityKey),
     }))
     .filter((group) => group.sites.length > 0);
 
@@ -2939,7 +2962,7 @@ function getGroupedSites(visibleSites) {
     return grouped.filter((group) => group.title === state.category);
   }
 
-  return grouped;
+  return sortByPriority(grouped, state.categoryPinOrder, (group) => group.title);
 }
 
 function getCommandPaletteDeps() {
@@ -3254,12 +3277,14 @@ function handleVisibilityChange() {
   state.now = Date.now();
   syncWorkbenchClock();
   loadRemoteSearchEngines();
+  loadGlobalOrderPins();
   resumeSignedInSession("页面已恢复，用户站点已更新。", "页面已恢复，但暂时无法连接云端");
 }
 
 function handleNetworkOnline() {
   loadRemotePublicSites({ force: true });
   loadRemoteSearchEngines();
+  loadGlobalOrderPins();
   resumeSignedInSession("网络已恢复，用户站点已更新。", "网络已恢复，但暂时无法连接云端");
 }
 
@@ -3283,6 +3308,7 @@ function resumeSignedInSession(successMessage, failurePrefix) {
     try {
       void refreshAdminRole();
       await loadRemoteUserSites();
+      void loadPersonalOrderPins();
       render();
       setSyncMessage(successMessage);
     } catch (error) {
@@ -3512,6 +3538,8 @@ function signOutSyncAccount() {
   state.sync.isAdmin = false;
   state.sync.adminCheck = "idle";
   state.userSites = [];
+  personalOrderPins = [];
+  updateOrderPriorities();
   resetUserSiteDraft();
   state.categoryModal.title = "";
   state.categoryRename = null;
@@ -3793,6 +3821,7 @@ function isSyncSessionExpired() {
 async function mergeRemotePersonalData() {
   const remote = await loadRemotePersonalData();
   await loadRemoteUserSites();
+  void loadPersonalOrderPins();
   const localSnapshot = getPersonalDataSnapshot();
 
   if (!remote) {
@@ -3912,6 +3941,136 @@ async function loadRemotePersonalData() {
   return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
 }
 
+function getPersonalOrderCacheKey(userId) {
+  return `${STORAGE_KEYS.personalOrderPinsPrefix}${encodeURIComponent(String(userId || ""))}`;
+}
+
+function loadCachedOrderPins(key, scope, userId = "") {
+  try {
+    return normalizeOrderPins(JSON.parse(localStorage.getItem(key) || "[]"), scope, userId);
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedOrderPins(key, pins) {
+  try { localStorage.setItem(key, JSON.stringify(pins)); } catch { /* Keep the current session's order. */ }
+}
+
+function updateOrderPriorities() {
+  const next = getOrderPriorities(globalOrderPins, personalOrderPins);
+  const changed = JSON.stringify(state.sitePinOrder) !== JSON.stringify(next.sites)
+    || JSON.stringify(state.categoryPinOrder) !== JSON.stringify(next.categories);
+  state.sitePinOrder = next.sites;
+  state.categoryPinOrder = next.categories;
+  return changed;
+}
+
+async function loadGlobalOrderPins() {
+  if (!state.sync.enabled) return;
+  const startedGeneration = orderMutationGeneration;
+  const requestGeneration = ++globalOrderLoadGeneration;
+  try {
+    const rows = await requestSupabaseRest(
+      "/rest/v1/navigation_order_pins?scope=eq.global&select=scope,owner_id,item_type,item_key,pinned_at&order=pinned_at.desc",
+      { auth: false },
+    );
+    if (requestGeneration !== globalOrderLoadGeneration) return;
+    if (!Array.isArray(rows)) throw new Error("排序数据格式无效。");
+    const next = normalizeOrderPins(rows, "global");
+    globalOrderPins = startedGeneration === orderMutationGeneration ? next : mergeOrderPins(globalOrderPins, next);
+    saveCachedOrderPins(STORAGE_KEYS.globalOrderPins, globalOrderPins);
+    if (updateOrderPriorities()) render({ preserveScroll: true });
+  } catch {
+    // The last cached public order remains available while offline.
+  }
+}
+
+async function loadPersonalOrderPins() {
+  if (!state.sync.enabled || !state.sync.signedIn || !state.sync.userId) return;
+  const userId = state.sync.userId;
+  const startedSession = userSessionGeneration;
+  const startedGeneration = orderMutationGeneration;
+  const requestGeneration = ++personalOrderLoadGeneration;
+  try {
+    const rows = await requestSupabaseRest(
+      `/rest/v1/navigation_order_pins?scope=eq.personal&owner_id=eq.${encodeURIComponent(userId)}&select=scope,owner_id,item_type,item_key,pinned_at&order=pinned_at.desc`,
+    );
+    if (!state.sync.signedIn || state.sync.userId !== userId || startedSession !== userSessionGeneration || requestGeneration !== personalOrderLoadGeneration) return;
+    if (!Array.isArray(rows)) throw new Error("排序数据格式无效。");
+    const next = normalizeOrderPins(rows, "personal", userId);
+    personalOrderPins = startedGeneration === orderMutationGeneration ? next : mergeOrderPins(personalOrderPins, next);
+    saveCachedOrderPins(getPersonalOrderCacheKey(userId), personalOrderPins);
+    if (updateOrderPriorities()) render({ preserveScroll: true });
+  } catch {
+    // Keep this account's cached order when the network is unavailable.
+  }
+}
+
+function refreshOrderPinsAfterSiteChange() {
+  orderMutationGeneration += 1;
+  void loadGlobalOrderPins();
+  void loadPersonalOrderPins();
+}
+
+async function pinCategory(category) {
+  if (!state.sync.signedIn || state.sync.busy || state.section !== "user") return;
+  const managedSites = state.sync.isAdmin ? sites : state.userSites;
+  if (!getCategorySites(managedSites, category).length) return;
+  const scope = state.sync.isAdmin && publicSites.some((site) => site.category === category) ? "global" : "personal";
+  await promoteNavigationItem(scope, "category", category);
+}
+
+async function pinSite(siteId, source, inCategoryModal) {
+  if (!state.sync.signedIn || state.sync.busy || state.section !== "user") return;
+  const site = getManagedSite(siteId, source);
+  if (!site) return;
+  await promoteNavigationItem(source === "public" ? "global" : "personal", "site", site.id, inCategoryModal);
+}
+
+async function promoteNavigationItem(scope, itemType, key, inCategoryModal = false) {
+  const userId = state.sync.userId;
+  let succeeded = false;
+  setSyncBusy(true, itemType === "site" ? "正在调整网站顺序..." : "正在调整分类顺序...", { preserveScroll: true });
+  try {
+    const row = await requestSupabaseRest("/rest/v1/rpc/promote_navigation_item", {
+      method: "POST",
+      body: JSON.stringify({ p_scope: scope, p_item_type: itemType, p_item_key: key }),
+    });
+    if (!state.sync.signedIn || state.sync.userId !== userId) return;
+    const normalized = normalizeOrderPins([row], scope, userId);
+    if (normalized.length !== 1 || normalized[0].item_type !== itemType || normalized[0].item_key !== key) {
+      throw new Error("无法确认排序结果，请刷新后重试。");
+    }
+    orderMutationGeneration += 1;
+    if (scope === "global") {
+      globalOrderPins = mergeOrderPins(globalOrderPins, normalized);
+      saveCachedOrderPins(STORAGE_KEYS.globalOrderPins, globalOrderPins);
+    } else {
+      personalOrderPins = mergeOrderPins(personalOrderPins, normalized);
+      saveCachedOrderPins(getPersonalOrderCacheKey(userId), personalOrderPins);
+    }
+    updateOrderPriorities();
+    setSyncMessage(itemType === "site" ? "网站已移至分类最前。" : `“${key}”分类已移至最前。`);
+    succeeded = true;
+    if (scope === "global") void loadGlobalOrderPins();
+    else void loadPersonalOrderPins();
+  } catch (error) {
+    const message = getErrorMessage(error);
+    setSyncMessage(`未能确认排序结果：${message}${message.includes("刷新") ? "" : " 请刷新后查看。"}`);
+  } finally {
+    setSyncBusy(false, "", { preserveScroll: true });
+    if (succeeded && inCategoryModal && refs.categoryModalScroller) refs.categoryModalScroller.scrollTop = 0;
+    if (succeeded && itemType === "category") {
+      requestAnimationFrame(() => {
+        const button = [...refs.content.querySelectorAll('button[data-action="pin-category"]')].find((item) => item.dataset.value === key);
+        button?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        button?.focus({ preventScroll: true });
+      });
+    }
+  }
+}
+
 async function saveRemotePersonalData({ keepalive = false } = {}) {
   if (!state.sync.accessToken || !state.sync.userId) {
     return;
@@ -3952,6 +4111,8 @@ function restoreLocalAccountData(userId) {
     currentSnapshot: getRawPersonalDataSnapshot(),
   });
   const cachedUserSites = loadCachedUserSites(userId);
+  personalOrderPins = loadCachedOrderPins(getPersonalOrderCacheKey(userId), "personal", userId);
+  updateOrderPriorities();
   state.userSites = cachedUserSites || [];
   rebuildSiteIndexes();
 
@@ -4239,6 +4400,7 @@ function applyManagedSiteChange(source, target, row) {
   if (source === "public" || target === "public") persistCachedPublicSites();
   if (source === "private" || target === "private") persistCachedUserSites();
   rebuildSiteIndexes();
+  refreshOrderPinsAfterSiteChange();
 }
 
 function openCategoryRename(category) {
@@ -4308,6 +4470,7 @@ async function saveCategoryRename() {
     persistCachedPublicSites();
     persistCachedUserSites();
     rebuildSiteIndexes();
+    refreshOrderPinsAfterSiteChange();
     if (state.userSiteCategory === original) state.userSiteCategory = name;
     state.categoryRename = null;
     setSyncMessage(`已将 ${rows.length} 个网站的分类从“${original}”改为“${name}”。`);
@@ -4359,6 +4522,7 @@ async function setCategoryVisibility(category, target) {
     persistCachedPublicSites();
     persistCachedUserSites();
     rebuildSiteIndexes();
+    refreshOrderPinsAfterSiteChange();
     setSyncMessage(`已将“${category}”分类中的 ${normalized.length} 个网站设为${targetLabel}。`);
   } catch (error) {
     const message = getErrorMessage(error);
@@ -4401,6 +4565,7 @@ async function removeUserSite(siteId, source) {
     state.favorites.delete(siteId);
     state.recent = state.recent.filter((id) => id !== siteId);
     rebuildSiteIndexes();
+    refreshOrderPinsAfterSiteChange();
     saveFavorites();
     saveRecent();
     setSyncMessage(source === "public" ? "公共网站已删除。" : "私密网站已删除。");
