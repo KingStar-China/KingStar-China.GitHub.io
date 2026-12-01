@@ -34,6 +34,11 @@ export function getCategorySites(sites, category) {
   return (Array.isArray(sites) ? sites : []).filter((site) => (site.category || "个人") === category);
 }
 
+export function isPrivateOnlyCategory(sites, category) {
+  const categorySites = getCategorySites(sites, category);
+  return categorySites.length > 0 && categorySites.every((site) => site.source === "user");
+}
+
 export function getCategoryVisibilityCandidates(sites, category, target) {
   if (!["public", "private"].includes(target)) return [];
   return getCategorySites(sites, category).filter((site) => {

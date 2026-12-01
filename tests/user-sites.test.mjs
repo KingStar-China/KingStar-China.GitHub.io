@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getCategoryVisibilityCandidates, mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "../src/features/user-sites.js";
+import { getCategoryVisibilityCandidates, isPrivateOnlyCategory, mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "../src/features/user-sites.js";
+
+test("分类只有全部为私密网站时才使用私密分类颜色", () => {
+  const sites = [
+    { category: "私密", source: "user" },
+    { category: "私密", source: "user" },
+    { category: "混合", source: "user" },
+    { category: "混合", source: "public" },
+    { category: "默认", source: undefined },
+  ];
+  assert.equal(isPrivateOnlyCategory(sites, "私密"), true);
+  assert.equal(isPrivateOnlyCategory(sites, "混合"), false);
+  assert.equal(isPrivateOnlyCategory(sites, "默认"), false);
+  assert.equal(isPrivateOnlyCategory(sites, "不存在"), false);
+});
 
 test("按完整分类选择需要切换的网站，不改变其他分类或已经是目标状态的网站", () => {
   const sites = [

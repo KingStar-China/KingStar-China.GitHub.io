@@ -32,7 +32,7 @@ import {
   requestSupabaseRestWithSession,
   revokeSupabaseSession,
 } from "./features/supabase.js";
-import { getCategorySites, getCategoryVisibilityCandidates, mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "./features/user-sites.js";
+import { getCategorySites, getCategoryVisibilityCandidates, isPrivateOnlyCategory, mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "./features/user-sites.js";
 import { buildPageViewEvent, getAnalyticsVisitorId } from "./features/analytics.js";
 import { getUserSiteGroups, renderUserPage as renderUserPageView, renderUserSiteModal as renderUserSiteModalView } from "./pages/user.js";
 
@@ -1873,7 +1873,7 @@ function renderNavResults() {
           <div class="section-head">
             <div>
               <p class="section-head__eyebrow">${escapeHTML(group.label)}</p>
-              <h2>${escapeHTML(group.title)}</h2>
+              <h2${group.label === "CATEGORY" && isPrivateOnlyCategory(sites, group.title) ? ' class="category-title--private" title="仅包含私密网站"' : ""}>${escapeHTML(group.title)}</h2>
             </div>
             <div class="section-head__actions">
               <span class="section-count">${group.sites.length}</span>
@@ -1906,6 +1906,7 @@ function renderCategoryModal(groups) {
   const visibleSites = group.sites.slice(0, visibleCount);
   const remaining = group.sites.length - visibleCount;
   const inactive = state.userSiteModalOpen || state.categoryRename || state.userSettingsOpen;
+  const isPrivateCategory = (state.section === "user" || group.label === "CATEGORY") && isPrivateOnlyCategory(sites, group.title);
 
   return `
     <div class="category-modal" data-category-title="${escapeHTML(group.title)}" role="dialog" aria-modal="true" aria-labelledby="category-modal-title" ${inactive ? 'inert aria-hidden="true"' : ""}>
@@ -1914,7 +1915,7 @@ function renderCategoryModal(groups) {
         <div class="category-modal__head">
           <div>
             <p class="section-head__eyebrow">CATEGORY</p>
-            <h2 id="category-modal-title">${escapeHTML(group.title)}</h2>
+            <h2 id="category-modal-title"${isPrivateCategory ? ' class="category-title--private" title="仅包含私密网站"' : ""}>${escapeHTML(group.title)}</h2>
           </div>
           <div class="section-head__actions">
             <span class="section-count">${group.sites.length}</span>

@@ -1,4 +1,4 @@
-import { getCategorySites, getCategoryVisibilityCandidates } from "../features/user-sites.js";
+import { getCategorySites, getCategoryVisibilityCandidates, isPrivateOnlyCategory } from "../features/user-sites.js";
 
 export function renderUserPage({ state, escapeHTML, getHost, renderSiteCard, categoryOrder, allSites, previewLimit = 4 }) {
   if (!state.sync.signedIn) {
@@ -183,7 +183,7 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
           </select>
           <span class="workbench-helper">匹配 ${filteredSites.length} / ${managedSites.length}</span>
         </div>
-        ${filteredSites.length > 0 ? renderUserSitesList({ sites: filteredSites, managedSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin, busy: state.sync.busy, previewLimit }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
+        ${filteredSites.length > 0 ? renderUserSitesList({ sites: filteredSites, allSites, managedSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin, busy: state.sync.busy, previewLimit }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
       ` : `
         <div class="user-sites-empty">
           <h3>${state.sync.isAdmin ? "还没有网站" : "还没有个人网站"}</h3>
@@ -369,7 +369,7 @@ function getUserDisplayName(state) {
   return state.sync.userEmail || state.sync.email || "我的账号";
 }
 
-function renderUserSitesList({ sites, managedSites, escapeHTML, renderSiteCard, isAdmin, busy, previewLimit }) {
+function renderUserSitesList({ sites, allSites, managedSites, escapeHTML, renderSiteCard, isAdmin, busy, previewLimit }) {
   const groups = groupUserSitesByCategory(sites);
 
   return `
@@ -380,7 +380,7 @@ function renderUserSitesList({ sites, managedSites, escapeHTML, renderSiteCard, 
             <div>
               <p class="section-head__eyebrow">${isAdmin ? "WEBSITES" : "CUSTOM SITES"}</p>
               <div class="user-site-category__heading">
-                <h2>${escapeHTML(group.title)}</h2>
+                <h2${isPrivateOnlyCategory(allSites, group.title) ? ' class="category-title--private" title="仅包含私密网站"' : ""}>${escapeHTML(group.title)}</h2>
                 <button type="button" class="user-page-button user-page-button--secondary" data-action="rename-category" data-value="${escapeHTML(group.title)}" aria-label="修改分类 ${escapeHTML(group.title)}" ${busy ? "disabled" : ""}>改名</button>
               </div>
             </div>

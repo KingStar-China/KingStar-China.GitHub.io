@@ -221,7 +221,18 @@ test("用户后台每个分类只预览四个网站，搜索仍可找到预览�
   assert.deepEqual(getUserSiteGroups({ userSiteQuery: "工具网站5", userSiteCategory: "all" }, userSites).map((group) => [group.title, group.sites.map((site) => site.id)]), [["工具", ["tool-5"]]]);
 });
 
-function renderTestUserPage(stateOverrides = {}) {
+test("普通用户筛选私密网站时，分类颜色仍考虑同分类的公共网站", () => {
+  const privateSite = { id: "private", name: "私密网站", url: "https://private.example/", category: "外网", tags: [], aliases: [], source: "user" };
+  const publicSite = { id: "public", name: "公共网站", url: "https://public.example/", category: "外网", tags: [], aliases: [], source: "public" };
+  const state = { userSites: [privateSite], userSiteQuery: "私密网站" };
+  const mixed = renderTestUserPage(state, [privateSite, publicSite]);
+  assert.match(mixed, /<h2>外网<\/h2>/);
+  assert.doesNotMatch(mixed, /data-site-id="public"/);
+  const privateOnly = renderTestUserPage(state, [privateSite]);
+  assert.match(privateOnly, /<h2 class="category-title--private" title="仅包含私密网站">外网<\/h2>/);
+});
+
+function renderTestUserPage(stateOverrides = {}, allSitesOverride) {
   const userSite = {
     id: "user-site-1",
     name: "用户站点一",
@@ -273,7 +284,7 @@ function renderTestUserPage(stateOverrides = {}) {
     getHost: (url) => new URL(url).host,
     renderSiteCard: (site) => `<article data-site-id="${site.id}">${site.name}</article>`,
     categoryOrder: ["工具"],
-    allSites: [userSite, { id: "public-site-1", name: "公共站点一", url: "https://example.org", category: "工具", tags: [], aliases: [], description: "", source: "public" }],
+    allSites: allSitesOverride || [userSite, { id: "public-site-1", name: "公共站点一", url: "https://example.org", category: "工具", tags: [], aliases: [], description: "", source: "public" }],
   });
 }
 

@@ -6594,8 +6594,10 @@ html.has-user-modal body {
 .user-site-visibility small { flex-basis: 100%; color: var(--muted); line-height: 1.5; }
 .user-sites-manager__status { margin: 0; }
 
-.site-card--private .site-card__body h3 { color: #854100; }
-[data-theme="dark"] .site-card--private .site-card__body h3 { color: #ffd36b; }
+.site-card--private .site-card__body h3,
+h2.category-title--private { color: #854100; }
+[data-theme="dark"] .site-card--private .site-card__body h3,
+[data-theme="dark"] h2.category-title--private { color: #ffd36b; }
 .site-card__privacy-label {
   position: absolute;
   width: 1px;
