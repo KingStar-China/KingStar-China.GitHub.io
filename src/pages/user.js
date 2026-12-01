@@ -1,3 +1,5 @@
+import { getCategorySites, getCategoryVisibilityCandidates } from "../features/user-sites.js";
+
 export function renderUserPage({ state, escapeHTML, getHost, renderSiteCard, categoryOrder, allSites }) {
   if (!state.sync.signedIn) {
     if (state.section === "user") {
@@ -181,7 +183,7 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
           </select>
           <span class="workbench-helper">显示 ${filteredSites.length} / ${managedSites.length}</span>
         </div>
-        ${filteredSites.length > 0 ? renderUserSitesList({ sites: filteredSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
+        ${filteredSites.length > 0 ? renderUserSitesList({ sites: filteredSites, managedSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin, busy: state.sync.busy }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
       ` : `
         <div class="user-sites-empty">
           <h3>${state.sync.isAdmin ? "还没有网站" : "还没有个人网站"}</h3>
@@ -190,7 +192,41 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
         </div>
       `}
       ${state.userSiteModalOpen ? renderUserSiteModal({ state, escapeHTML, categoryOptions, tagOptions, disabled }) : ""}
+      ${state.categoryRename ? renderCategoryRenameModal({ state, escapeHTML, categoryOptions, managedSites, disabled }) : ""}
     </section>
+  `;
+}
+
+function renderCategoryRenameModal({ state, escapeHTML, categoryOptions, managedSites, disabled }) {
+  const { original, name } = state.categoryRename;
+  const count = getCategorySites(managedSites, original).length;
+  return `
+    <div class="user-site-modal" role="dialog" aria-modal="true" aria-labelledby="category-rename-title">
+      <button type="button" class="user-site-modal__backdrop" data-action="cancel-category-rename" aria-label="关闭分类改名" ${disabled}></button>
+      <article class="panel user-site-modal__card">
+        <div class="user-site-modal__head">
+          <div><p class="section-head__eyebrow">CATEGORY</p><h2 id="category-rename-title">分类改名</h2></div>
+          <button type="button" class="user-site-modal__close" data-action="cancel-category-rename" aria-label="关闭分类改名" ${disabled}>×</button>
+        </div>
+        <div class="user-site-edit-form">
+          <p class="workbench-helper">将修改“${escapeHTML(original)}”分类中的 ${count} 个网站，包括搜索结果中未显示的网站。</p>
+          <label for="category-rename-name">输入新分类名称，或选择已有分类</label>
+          <div class="user-site-category-control">
+            <input id="category-rename-name" class="workbench-input" data-role="category-rename-name" value="${escapeHTML(name)}" placeholder="输入新分类名称" ${disabled}>
+            <select class="workbench-input user-site-category-select" data-role="category-rename-select" aria-label="选择已有分类" ${disabled}>
+              <option value="">选择已有分类</option>
+              ${categoryOptions.filter((category) => category !== original).map((category) => `<option value="${escapeHTML(category)}"${category === name ? " selected" : ""}>${escapeHTML(category)}</option>`).join("")}
+            </select>
+          </div>
+          <p class="workbench-helper">选择已有分类会合并过去。${state.sync.isAdmin ? "公共网站的分类变化对所有访客可见；其他用户的私密网站不受影响。" : "只修改你自己的私密网站。"}</p>
+        </div>
+        <p class="workbench-helper user-site-modal__status" data-role="sync-status">${escapeHTML(state.sync.message)}</p>
+        <div class="user-site-modal__actions">
+          <button type="button" class="inline-reset" data-action="cancel-category-rename" ${disabled}>取消</button>
+          <button type="button" class="workbench-button" data-action="save-category-rename" ${disabled}>保存分类</button>
+        </div>
+      </article>
+    </div>
   `;
 }
 
@@ -333,7 +369,7 @@ function getUserDisplayName(state) {
   return state.sync.userEmail || state.sync.email || "我的账号";
 }
 
-function renderUserSitesList({ sites, escapeHTML, renderSiteCard, isAdmin }) {
+function renderUserSitesList({ sites, managedSites, escapeHTML, renderSiteCard, isAdmin, busy }) {
   const groups = groupUserSitesByCategory(sites);
 
   return `
@@ -343,9 +379,18 @@ function renderUserSitesList({ sites, escapeHTML, renderSiteCard, isAdmin }) {
           <div class="section-head">
             <div>
               <p class="section-head__eyebrow">${isAdmin ? "WEBSITES" : "CUSTOM SITES"}</p>
-              <h2>${escapeHTML(group.title)}</h2>
+              <div class="user-site-category__heading">
+                <h2>${escapeHTML(group.title)}</h2>
+                <button type="button" class="user-page-button user-page-button--secondary" data-action="rename-category" data-value="${escapeHTML(group.title)}" aria-label="修改分类 ${escapeHTML(group.title)}" ${busy ? "disabled" : ""}>改名</button>
+              </div>
             </div>
-            <span class="section-count">${group.sites.length}</span>
+            <div class="user-site-category__actions">
+              ${isAdmin ? `
+                <button type="button" class="user-page-button user-page-button--secondary" data-action="set-category-visibility" data-value="${escapeHTML(group.title)}" data-visibility="public" ${busy || !getCategoryVisibilityCandidates(managedSites, group.title, "public").length ? "disabled" : ""}>整类设为公共</button>
+                <button type="button" class="user-page-button user-page-button--secondary" data-action="set-category-visibility" data-value="${escapeHTML(group.title)}" data-visibility="private" ${busy || !getCategoryVisibilityCandidates(managedSites, group.title, "private").length ? "disabled" : ""}>整类设为私密</button>
+              ` : ""}
+              <span class="section-count">${group.sites.length}</span>
+            </div>
           </div>
           <div class="site-grid">
             ${group.sites.map((site) => renderSiteCard(site)).join("")}

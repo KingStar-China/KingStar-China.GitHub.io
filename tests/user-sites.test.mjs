@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "../src/features/user-sites.js";
+import { getCategoryVisibilityCandidates, mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "../src/features/user-sites.js";
+
+test("按完整分类选择需要切换的网站，不改变其他分类或已经是目标状态的网站", () => {
+  const sites = [
+    { id: "a", category: "工具", source: "public" },
+    { id: "b", category: "工具", source: "user" },
+    { id: "c", category: "工具", source: "user" },
+    { id: "d", category: "其他", source: "user" },
+  ];
+  assert.deepEqual(getCategoryVisibilityCandidates(sites, "工具", "public").map((site) => site.id), ["b", "c"]);
+  assert.deepEqual(getCategoryVisibilityCandidates(sites, "工具", "private").map((site) => site.id), ["a"]);
+  assert.deepEqual(getCategoryVisibilityCandidates(sites, "工具", "invalid"), []);
+});
 
 test("自定义站点地址和图标地址缺少协议时默认补全 https", () => {
   const site = normalizeUserSiteDraft({

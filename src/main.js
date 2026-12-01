@@ -32,7 +32,7 @@ import {
   requestSupabaseRestWithSession,
   revokeSupabaseSession,
 } from "./features/supabase.js";
-import { mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "./features/user-sites.js";
+import { getCategorySites, getCategoryVisibilityCandidates, mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "./features/user-sites.js";
 import { buildPageViewEvent, getAnalyticsVisitorId } from "./features/analytics.js";
 import { renderUserPage as renderUserPageView, renderUserSiteModal as renderUserSiteModalView } from "./pages/user.js";
 
@@ -176,6 +176,7 @@ const state = {
   userSiteEditingUpdatedAt: "",
   userSiteEditingOriginal: null,
   userSiteModalOpen: false,
+  categoryRename: null,
   userSettingsOpen: false,
   userSiteDraft: {
     name: "",
@@ -438,6 +439,19 @@ function handleInput(event) {
     return;
   }
 
+  if (event.target.matches('[data-role="category-rename-name"]') && state.categoryRename) {
+    state.categoryRename.name = event.target.value;
+    return;
+  }
+
+  if (event.target.matches('[data-role="category-rename-select"]') && state.categoryRename) {
+    if (event.target.value) {
+      state.categoryRename.name = event.target.value;
+      render({ preserveScroll: true, focusSelector: '[data-role="category-rename-name"]' });
+    }
+    return;
+  }
+
   if (event.target.matches("[data-user-site-category-select]")) {
     state.userSiteDraft.category = event.target.value;
     render();
@@ -609,6 +623,7 @@ function handleClick(event) {
       }
       state.section = nextSection;
       state.userSiteModalOpen = false;
+      state.categoryRename = null;
       state.userSettingsOpen = false;
       state.nextRouteMode = "push";
       render();
@@ -743,6 +758,7 @@ function handleClick(event) {
     if (action === "open-user-settings") {
       state.userSettingsOpen = true;
       state.userSiteModalOpen = false;
+      state.categoryRename = null;
       render({ focusSelector: '[data-action="close-user-settings"]' });
       return;
     }
@@ -775,6 +791,26 @@ function handleClick(event) {
 
     if (action === "remove-user-site" && siteId) {
       removeUserSite(siteId, siteSource);
+      return;
+    }
+
+    if (action === "set-category-visibility" && value) {
+      setCategoryVisibility(value, actionButton.dataset.visibility);
+      return;
+    }
+
+    if (action === "rename-category" && value) {
+      openCategoryRename(value);
+      return;
+    }
+
+    if (action === "cancel-category-rename") {
+      cancelCategoryRename();
+      return;
+    }
+
+    if (action === "save-category-rename") {
+      saveCategoryRename();
       return;
     }
 
@@ -845,6 +881,18 @@ function handleClick(event) {
 function handleKeydown(event) {
   // IME confirmation belongs to the input method, never to form shortcuts.
   if (event.isComposing || event.keyCode === 229) {
+    return;
+  }
+
+  if (event.key === "Escape" && state.categoryRename) {
+    event.preventDefault();
+    cancelCategoryRename();
+    return;
+  }
+
+  if (event.key === "Enter" && state.categoryRename && event.target.matches('[data-role="category-rename-name"]')) {
+    event.preventDefault();
+    saveCategoryRename();
     return;
   }
 
@@ -953,7 +1001,7 @@ function render(options = {}) {
   resetDerivedDataCaches();
   const scrollY = options.preserveScroll ? window.scrollY : null;
   state.blogPage = clampPage(state.blogPage);
-  document.documentElement.classList.toggle("has-user-modal", state.userSiteModalOpen || state.userSettingsOpen);
+  document.documentElement.classList.toggle("has-user-modal", state.userSiteModalOpen || Boolean(state.categoryRename) || state.userSettingsOpen);
   root.querySelector(".app-shell")?.classList.toggle("is-article-view", state.section === "blog-detail");
   root.querySelector(".app-shell")?.classList.toggle("is-user-view", state.section === "user" || state.section === "login");
   refs.themeShelf.classList.toggle("is-expanded", state.themeShelfExpanded);
@@ -3431,6 +3479,7 @@ function signOutSyncAccount() {
   state.sync.adminCheck = "idle";
   state.userSites = [];
   resetUserSiteDraft();
+  state.categoryRename = null;
   state.userSettingsOpen = false;
   rebuildSiteIndexes();
   state.sync.signedIn = false;
@@ -4034,6 +4083,7 @@ function cancelEditingUserSite() {
 
 function openAddUserSiteModal() {
   resetUserSiteDraft();
+  state.categoryRename = null;
   state.userSiteModalOpen = true;
   state.userSettingsOpen = false;
   setSyncMessage("填写网址后可一键识别站点信息。");
@@ -4154,6 +4204,133 @@ function applyManagedSiteChange(source, target, row) {
   if (source === "public" || target === "public") persistCachedPublicSites();
   if (source === "private" || target === "private") persistCachedUserSites();
   rebuildSiteIndexes();
+}
+
+function openCategoryRename(category) {
+  if (!state.sync.signedIn || state.sync.busy) return;
+  const managedSites = state.sync.isAdmin ? sites : state.userSites;
+  if (!getCategorySites(managedSites, category).length) return;
+  state.categoryRename = { original: category, name: category };
+  state.userSiteModalOpen = false;
+  state.userSettingsOpen = false;
+  setSyncMessage("输入新名称或选择已有分类后保存。");
+  render({ preserveScroll: true, focusSelector: '[data-role="category-rename-name"]' });
+}
+
+function cancelCategoryRename() {
+  if (state.sync.busy) return;
+  state.categoryRename = null;
+  setSyncMessage("已取消分类改名。");
+  render({ preserveScroll: true });
+}
+
+async function saveCategoryRename() {
+  if (!state.sync.signedIn || state.sync.busy || !state.categoryRename) return;
+  const { original } = state.categoryRename;
+  const name = state.categoryRename.name.trim();
+  if (!name || name === original) {
+    setSyncMessage("请输入不同的分类名称，或选择已有分类。");
+    return;
+  }
+  const candidates = getCategorySites(state.sync.isAdmin ? sites : state.userSites, original);
+  if (!candidates.length || candidates.some((site) => !site.updatedAt)) {
+    setSyncMessage("网站数据尚未同步，请刷新后重试。");
+    return;
+  }
+  const sourceOf = (site) => site.source === "user" ? "private" : "public";
+  const keyOf = (source, id) => JSON.stringify([source, id]);
+  const expected = new Set(candidates.map((site) => keyOf(sourceOf(site), site.id)));
+  if (expected.size !== candidates.length) {
+    setSyncMessage("分类中存在重复网站，请刷新后重试。");
+    return;
+  }
+
+  const userId = state.sync.userId;
+  setSyncBusy(true, "正在修改分类...", { preserveScroll: true });
+  try {
+    const rows = await requestSupabaseRest("/rest/v1/rpc/rename_site_category", {
+      method: "POST",
+      body: JSON.stringify({
+        p_category: original,
+        p_new_category: name,
+        p_expected_sites: candidates.map((site) => ({ id: site.id, source: sourceOf(site), updated_at: site.updatedAt })),
+      }),
+    });
+    if (!state.sync.signedIn || state.sync.userId !== userId) return;
+    const changes = new Map();
+    if (!Array.isArray(rows) || rows.length !== expected.size) throw new Error("无法确认更新结果，请刷新后检查分类。");
+    for (const entry of rows) {
+      const source = entry?.source;
+      const site = source === "public" ? normalizeRemotePublicSite(entry.site) : source === "private" ? normalizeRemoteUserSite(entry.site) : null;
+      const key = site && keyOf(source, site.id);
+      if (!site || site.category !== name || !expected.delete(key)) throw new Error("无法确认更新结果，请刷新后检查分类。");
+      changes.set(key, site);
+    }
+    if (expected.size) throw new Error("无法确认更新结果，请刷新后检查分类。");
+    siteMutationGeneration += 1;
+    publicSites = publicSites.map((site) => changes.get(keyOf("public", site.id)) || site);
+    state.userSites = state.userSites.map((site) => changes.get(keyOf("private", site.id)) || site);
+    persistCachedPublicSites();
+    persistCachedUserSites();
+    rebuildSiteIndexes();
+    if (state.userSiteCategory === original) state.userSiteCategory = name;
+    state.categoryRename = null;
+    setSyncMessage(`已将 ${rows.length} 个网站的分类从“${original}”改为“${name}”。`);
+  } catch (error) {
+    const message = getErrorMessage(error);
+    setSyncMessage(`分类改名未能确认：${message}${message.includes("刷新") ? "" : " 请刷新后检查分类。"}`);
+  } finally {
+    setSyncBusy(false, "", { preserveScroll: true });
+  }
+}
+
+async function setCategoryVisibility(category, target) {
+  if (!state.sync.signedIn || !state.sync.isAdmin || state.sync.busy || !["public", "private"].includes(target)) return;
+  const candidates = getCategoryVisibilityCandidates(sites, category, target);
+  if (!candidates.length) return;
+  if (candidates.some((site) => !site.updatedAt)) {
+    setSyncMessage("网站数据尚未同步，请刷新后重试。");
+    return;
+  }
+
+  const targetLabel = target === "public" ? "公共" : "私密";
+  const consequence = target === "public" ? "设置后所有访客都可以看到这些网站。" : "设置后这些网站只有你能看到。";
+  if (!window.confirm(`将“${category}”分类中的 ${candidates.length} 个网站设为${targetLabel}？\n${consequence}\n整类都会处理，包括当前搜索结果中未显示的网站。`)) return;
+
+  const userId = state.sync.userId;
+  setSyncBusy(true, `正在将“${category}”分类设为${targetLabel}...`, { preserveScroll: true });
+  try {
+    const rows = await requestSupabaseRest("/rest/v1/rpc/move_category_site_visibility", {
+      method: "POST",
+      body: JSON.stringify({
+        p_category: category,
+        p_to_visibility: target,
+        p_expected_sites: candidates.map((site) => ({ id: site.id, updated_at: site.updatedAt })),
+      }),
+    });
+    if (!state.sync.signedIn || state.sync.userId !== userId) return;
+    const normalized = Array.isArray(rows) ? rows.map(target === "public" ? normalizeRemotePublicSite : normalizeRemoteUserSite) : [];
+    const expectedIds = new Set(candidates.map((site) => site.id));
+    if (normalized.length !== expectedIds.size || normalized.some((site) => !site || !expectedIds.delete(site.id)) || expectedIds.size) {
+      throw new Error("无法确认更新结果，请刷新后检查网站状态。");
+    }
+    const changedIds = new Set(normalized.map((site) => site.id));
+    siteMutationGeneration += 1;
+    publicSites = publicSites.filter((site) => !changedIds.has(site.id));
+    state.userSites = state.userSites.filter((site) => !changedIds.has(site.id));
+    if (target === "public") publicSites.unshift(...normalized);
+    else state.userSites.unshift(...normalized);
+    publicSitesLoaded = true;
+    persistCachedPublicSites();
+    persistCachedUserSites();
+    rebuildSiteIndexes();
+    setSyncMessage(`已将“${category}”分类中的 ${normalized.length} 个网站设为${targetLabel}。`);
+  } catch (error) {
+    const message = getErrorMessage(error);
+    setSyncMessage(`批量切换未能确认：${message}${message.includes("刷新") ? "" : " 请刷新后检查网站状态。"}`);
+  } finally {
+    setSyncBusy(false, "", { preserveScroll: true });
+  }
 }
 
 async function removeUserSite(siteId, source) {

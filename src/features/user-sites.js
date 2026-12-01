@@ -29,6 +29,19 @@ export function preserveUnchangedSiteFields(site, draft, original) {
   return result;
 }
 
+export function getCategorySites(sites, category) {
+  if (!category) return [];
+  return (Array.isArray(sites) ? sites : []).filter((site) => (site.category || "个人") === category);
+}
+
+export function getCategoryVisibilityCandidates(sites, category, target) {
+  if (!["public", "private"].includes(target)) return [];
+  return getCategorySites(sites, category).filter((site) => {
+    const visibility = site.source === "user" ? "private" : "public";
+    return visibility !== target;
+  });
+}
+
 export function normalizeRemoteUserSite(site) {
   if (!site || typeof site !== "object") {
     return null;

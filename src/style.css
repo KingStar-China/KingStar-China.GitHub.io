@@ -6480,6 +6480,47 @@ html.has-user-modal body {
   align-items: center;
 }
 
+.user-site-category__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.user-site-category__heading .user-page-button {
+  width: auto;
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 0.85rem;
+}
+
+.user-site-category__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.user-site-category__actions .user-page-button {
+  width: auto;
+  min-height: 38px;
+  padding: 8px 12px;
+}
+
+@media (max-width: 640px) {
+  .user-site-category > .section-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .user-site-category__actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    padding-right: 100px;
+  }
+}
+
 .user-sites-empty {
   min-height: 260px;
   display: grid;
