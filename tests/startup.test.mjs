@@ -63,6 +63,7 @@ test("hasSamePublicSites detects equivalent public site payloads", () => {
   assert.equal(hasSamePublicSites(sites, [{ ...sites[0], tags: [...sites[0].tags], aliases: [...sites[0].aliases] }]), true);
   assert.equal(hasSamePublicSites(sites, [{ ...sites[0], name: "Google Gemini" }]), false);
   assert.equal(hasSamePublicSites(sites, [{ ...sites[0], tags: ["Google", "AI"] }]), false);
+  assert.equal(hasSamePublicSites(sites, [{ ...sites[0], updatedAt: "2026-06-02T00:00:00Z" }]), false);
   assert.equal(hasSamePublicSites(sites, []), false);
 });
 

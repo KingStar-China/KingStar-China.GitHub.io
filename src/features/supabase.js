@@ -79,6 +79,7 @@ async function requestSupabase(config, path, options = {}, accessToken = "") {
     headers,
     body: options.body,
     keepalive: Boolean(options.keepalive),
+    signal: options.signal,
   });
 
   const text = await response.text();

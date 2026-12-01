@@ -66,6 +66,22 @@ test("Supabase 请求错误会保留 HTTP 状态码", async () => {
   }
 });
 
+test("Supabase 请求会传递取消信号", async () => {
+  const originalFetch = globalThis.fetch;
+  const controller = new AbortController();
+  let receivedSignal;
+  globalThis.fetch = async (_url, options) => {
+    receivedSignal = options.signal;
+    return createJsonResponse(true, 200, "OK", []);
+  };
+  try {
+    await requestSupabaseRest({ enabled: true, url: "https://example.supabase.co", anonKey: "anon" }, "/rest/v1/test", { signal: controller.signal });
+    assert.equal(receivedSignal, controller.signal);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("鉴权请求遇到 401 会刷新会话并重试一次", async () => {
   const originalFetch = globalThis.fetch;
   const authorizationHeaders = [];

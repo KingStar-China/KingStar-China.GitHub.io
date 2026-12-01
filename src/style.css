@@ -6514,8 +6514,57 @@ html.has-user-modal body {
 
 .user-site-modal__card {
   max-height: min(88dvh, 820px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.user-site-modal__head,
+.user-site-modal__status,
+.user-site-modal__actions,
+.user-settings-modal__foot {
+  flex: 0 0 auto;
+}
+
+.user-site-edit-form,
+.user-settings-modal__body {
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding-right: 4px;
+  align-content: start;
+}
+
+.user-site-visibility {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.user-site-visibility legend { color: var(--heading); font-weight: 700; padding: 0 4px; }
+.user-site-visibility label { color: var(--heading); cursor: pointer; }
+.user-site-visibility input { accent-color: #0f766e; }
+.user-site-visibility small { flex-basis: 100%; color: var(--muted); line-height: 1.5; }
+.user-sites-manager__status { margin: 0; }
+
+.site-card--private .site-card__body h3 { color: #854100; }
+[data-theme="dark"] .site-card--private .site-card__body h3 { color: #ffd36b; }
+.site-card__privacy-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .user-site-modal__status {

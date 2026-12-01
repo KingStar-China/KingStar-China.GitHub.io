@@ -18,6 +18,17 @@ export function normalizeUserSiteDraft(draft) {
   };
 }
 
+export function preserveUnchangedSiteFields(site, draft, original) {
+  if (!site || !original) return site;
+  const result = { ...site };
+  for (const field of ["tags", "aliases"]) {
+    const values = Array.isArray(original[field]) ? original[field] : [];
+    if (String(draft[field] || "") === values.join("，")) result[field] = [...values];
+  }
+  if (String(draft.icon || "").trim() === String(original.icon || "").trim()) result.icon = original.icon || "";
+  return result;
+}
+
 export function normalizeRemoteUserSite(site) {
   if (!site || typeof site !== "object") {
     return null;
@@ -41,6 +52,7 @@ export function normalizeRemoteUserSite(site) {
     icon: normalizeRemoteIcon(site.icon),
     description: normalizeRemoteDescription(site.description),
     createdAt: normalizeRemoteTimestamp(site.created_at || site.createdAt),
+    updatedAt: normalizeRemoteTimestamp(site.updated_at || site.updatedAt),
     source: "user",
   };
 }
@@ -111,6 +123,12 @@ function normalizeHttpUrl(value) {
 
 function normalizeOptionalHttpUrl(value) {
   const rawValue = String(value || "").trim();
+  if (/^\/?icon\//i.test(rawValue)) {
+    return /^\/?icon\/[^\s?#\\]+$/i.test(rawValue) && !rawValue.split("/").some((part) => part === "." || part === "..") ? rawValue : "";
+  }
+  if (/^data:/i.test(rawValue)) {
+    return /^data:image\/(?:png|jpeg|webp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/=]+$/i.test(rawValue) ? rawValue : "";
+  }
   return rawValue ? normalizeHttpUrl(rawValue) : "";
 }
 

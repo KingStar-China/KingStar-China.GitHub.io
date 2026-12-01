@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft } from "../src/features/user-sites.js";
+import { mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "../src/features/user-sites.js";
 
 test("自定义站点地址和图标地址缺少协议时默认补全 https", () => {
   const site = normalizeUserSiteDraft({
@@ -28,6 +28,23 @@ test("自定义站点图标地址为空时保持为空", () => {
   assert.equal(site.icon, "");
 });
 
+test("编辑已有网站时保留站内图标和上传图标", () => {
+  const draft = { name: "示例", url: "https://example.com", category: "工具" };
+  assert.equal(normalizeUserSiteDraft({ ...draft, icon: "icon/test.ico" }).icon, "icon/test.ico");
+  assert.equal(normalizeUserSiteDraft({ ...draft, icon: "data:image/x-icon;base64,QQ==" }).icon, "data:image/x-icon;base64,QQ==");
+  assert.equal(normalizeUserSiteDraft({ ...draft, icon: "icon/../test.ico" }).icon, "");
+});
+
+test("修改公开范围时不改变未编辑的标签、别名或原图标", () => {
+  const original = { tags: ["有 空格", "其他"], aliases: ["alias one"], icon: "existing-icon" };
+  const draft = { name: "示例", url: "example.com", category: "工具", tags: "有 空格，其他", aliases: "alias one", icon: "existing-icon" };
+  const result = preserveUnchangedSiteFields(normalizeUserSiteDraft(draft), draft, original);
+  assert.deepEqual(result.tags, original.tags);
+  assert.deepEqual(result.aliases, original.aliases);
+  assert.equal(result.icon, original.icon);
+  assert.deepEqual(preserveUnchangedSiteFields(normalizeUserSiteDraft({ ...draft, tags: "新标签" }), { ...draft, tags: "新标签" }, original).tags, ["新标签"]);
+});
+
 test("SVG 图标地址和 ICO 一样只校验 HTTP(S) 地址，不限制扩展名", () => {
   const site = normalizeUserSiteDraft({
     name: "FreeSocks",
@@ -48,6 +65,12 @@ test("读取远程站点时会清理图标地址空白并归一化协议大小�
   });
 
   assert.equal(site.icon, "https://freesocks.org/favicon.svg");
+});
+
+test("读取网站时保留数据库版本用于防止覆盖其他修改", () => {
+  const updatedAt = "2026-11-11T10:30:01.123456+00:00";
+  const site = normalizeRemoteUserSite({ id: "site-a", name: "示例", url: "https://example.com", updated_at: updatedAt });
+  assert.equal(site.updatedAt, updatedAt);
 });
 
 test("自定义站点分类为空时拒绝提交", () => {

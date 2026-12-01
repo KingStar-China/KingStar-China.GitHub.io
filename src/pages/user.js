@@ -136,10 +136,11 @@ function renderUserSettingsModal({ state, escapeHTML }) {
 
 function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrder, allSites }) {
   const disabled = state.sync.busy ? "disabled" : "";
-  const categoryOptions = getUserSiteCategories(categoryOrder, state.userSites);
+  const managedSites = state.sync.isAdmin ? allSites : state.userSites;
+  const categoryOptions = getUserSiteCategories(categoryOrder, managedSites);
   const tagOptions = getUserSiteTags(allSites);
-  const filteredSites = getFilteredUserSites(state);
-  const filterCategories = getUserSiteCategories([], state.userSites);
+  const filteredSites = getFilteredUserSites(state, managedSites);
+  const filterCategories = getUserSiteCategories([], managedSites);
 
   return `
     <section class="user-sites-manager">
@@ -147,17 +148,19 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
         <div>
           <p class="section-head__eyebrow">MY SITES</p>
           <div class="user-sites-manager__title">
-            <h2>我的站点</h2>
-            <span class="section-count">${state.userSites.length}</span>
+            <h2>${state.sync.isAdmin ? "网站管理" : "我的站点"}</h2>
+            <span class="section-count">${managedSites.length}</span>
           </div>
-          <p>这里仅显示你在用户后台添加的网站。</p>
+          <p>${state.sync.isAdmin ? "管理公共网站和你的私密网站，私密网站名称用醒目颜色区分。" : "这里只显示你的私密网站。"}</p>
+          ${state.sync.adminCheck === "error" ? '<p role="status">暂时无法确认账户权限，请检查网络后刷新。</p>' : ""}
         </div>
         <div class="user-sites-manager__actions">
           <button type="button" class="user-page-button user-page-button--secondary" data-action="open-user-settings" ${disabled}>账户设置</button>
           <button type="button" class="user-page-button user-page-button--primary" data-action="open-add-user-site" ${disabled}>+ 添加网站</button>
         </div>
       </header>
-      ${state.userSites.length > 0 ? `
+      <p class="workbench-helper user-sites-manager__status" data-role="sync-status" role="status" aria-live="polite">${escapeHTML(state.sync.message)}</p>
+      ${managedSites.length > 0 ? `
         <div class="user-site-filter">
           <input
             class="workbench-input"
@@ -165,7 +168,7 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
             name="user-site-filter"
             data-role="user-site-search"
             value="${escapeHTML(state.userSiteQuery)}"
-            placeholder="搜索我的站点"
+            placeholder="${state.sync.isAdmin ? "搜索网站" : "搜索我的站点"}"
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
@@ -176,12 +179,12 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
             <option value="all">全部分类</option>
             ${filterCategories.map((category) => `<option value="${escapeHTML(category)}"${state.userSiteCategory === category ? " selected" : ""}>${escapeHTML(category)}</option>`).join("")}
           </select>
-          <span class="workbench-helper">显示 ${filteredSites.length} / ${state.userSites.length}</span>
+          <span class="workbench-helper">显示 ${filteredSites.length} / ${managedSites.length}</span>
         </div>
-        ${filteredSites.length > 0 ? renderUserSitesList({ sites: filteredSites, escapeHTML, renderSiteCard }) : '<div class="workbench-empty">没有匹配的自定义站点。</div>'}
+        ${filteredSites.length > 0 ? renderUserSitesList({ sites: filteredSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
       ` : `
         <div class="user-sites-empty">
-          <h3>还没有个人网站</h3>
+          <h3>${state.sync.isAdmin ? "还没有网站" : "还没有个人网站"}</h3>
           <p>添加后会显示在这里，并跟随当前账号同步。</p>
           <button type="button" class="user-page-button user-page-button--primary" data-action="open-add-user-site" ${disabled}>+ 添加第一个网站</button>
         </div>
@@ -226,6 +229,14 @@ export function renderUserSiteModal({
             <input class="workbench-input" data-user-site-field="name" value="${escapeHTML(state.userSiteDraft.name)}" placeholder="站点名称" ${resolvedDisabled}>
             <input class="workbench-input" data-user-site-field="icon" value="${escapeHTML(state.userSiteDraft.icon)}" placeholder="图标地址（可选）" ${resolvedDisabled}>
           </div>
+          ${state.sync.isAdmin ? `
+            <fieldset class="user-site-visibility">
+              <legend>网站可见范围</legend>
+              <label><input type="radio" name="site-visibility" data-user-site-field="visibility" value="private" ${state.userSiteDraft.visibility !== "public" ? "checked" : ""} ${resolvedDisabled}> 私密网站</label>
+              <label><input type="radio" name="site-visibility" data-user-site-field="visibility" value="public" ${state.userSiteDraft.visibility === "public" ? "checked" : ""} ${resolvedDisabled}> 公共网站</label>
+              <small>公共网站对所有访客可见；私密网站仅当前账号可见。</small>
+            </fieldset>
+          ` : ""}
           <div class="user-site-form__row">
             ${renderCategoryControl({ value: state.userSiteDraft.category, categoryOptions: resolvedCategoryOptions, escapeHTML, disabled: resolvedDisabled })}
           </div>
@@ -322,7 +333,7 @@ function getUserDisplayName(state) {
   return state.sync.userEmail || state.sync.email || "我的账号";
 }
 
-function renderUserSitesList({ sites, escapeHTML, renderSiteCard }) {
+function renderUserSitesList({ sites, escapeHTML, renderSiteCard, isAdmin }) {
   const groups = groupUserSitesByCategory(sites);
 
   return `
@@ -331,7 +342,7 @@ function renderUserSitesList({ sites, escapeHTML, renderSiteCard }) {
         <section class="user-site-category" data-category-anchor="${escapeHTML(group.title)}">
           <div class="section-head">
             <div>
-              <p class="section-head__eyebrow">CUSTOM SITES</p>
+              <p class="section-head__eyebrow">${isAdmin ? "WEBSITES" : "CUSTOM SITES"}</p>
               <h2>${escapeHTML(group.title)}</h2>
             </div>
             <span class="section-count">${group.sites.length}</span>
@@ -345,10 +356,10 @@ function renderUserSitesList({ sites, escapeHTML, renderSiteCard }) {
   `;
 }
 
-function getFilteredUserSites(state) {
+function getFilteredUserSites(state, sites) {
   const query = String(state.userSiteQuery || "").trim().toLocaleLowerCase();
 
-  return state.userSites.filter((site) => {
+  return sites.filter((site) => {
     if (state.userSiteCategory !== "all" && site.category !== state.userSiteCategory) {
       return false;
     }

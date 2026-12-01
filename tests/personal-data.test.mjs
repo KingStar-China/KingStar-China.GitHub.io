@@ -103,6 +103,27 @@ test("已登录用户页默认只展示个人站点管理内容", () => {
   assert.match(markup, /data-lpignore="true"/);
   assert.doesNotMatch(markup, /当前密码/);
   assert.doesNotMatch(markup, /data-user-site-field="url"/);
+  assert.doesNotMatch(markup, /公共站点一/);
+});
+
+test("管理员的用户页面显示公共和私密网站，普通用户仅显示私密网站", () => {
+  const admin = renderTestUserPage({ sync: { isAdmin: true } });
+  assert.match(admin, /网站管理/);
+  assert.match(admin, /用户站点一/);
+  assert.match(admin, /公共站点一/);
+  const regular = renderTestUserPage({ sync: { isAdmin: false } });
+  assert.match(regular, /用户站点一/);
+  assert.doesNotMatch(regular, /公共站点一/);
+});
+
+test("只有管理员能选择网站可见范围，新增默认私密，编辑公共网站保留公共选项", () => {
+  const adminNew = renderTestUserPage({ sync: { isAdmin: true }, userSiteModalOpen: true });
+  assert.match(adminNew, /value="private" checked/);
+  assert.match(adminNew, /value="public"/);
+  const adminEdit = renderTestUserPage({ sync: { isAdmin: true }, userSiteModalOpen: true, userSiteEditingId: "public-site-1", userSiteDraft: { name: "公共站点一", url: "https://example.org", icon: "", category: "工具", tags: "", aliases: "", description: "", visibility: "public" } });
+  assert.match(adminEdit, /value="public" checked/);
+  const regular = renderTestUserPage({ sync: { isAdmin: false }, userSiteModalOpen: true });
+  assert.doesNotMatch(regular, /data-user-site-field="visibility"/);
 });
 
 test("登录路由显示账号表单并使用独立的自动填充字段", () => {
@@ -234,7 +255,7 @@ function renderTestUserPage(stateOverrides = {}) {
     getHost: (url) => new URL(url).host,
     renderSiteCard: (site) => `<article data-site-id="${site.id}">${site.name}</article>`,
     categoryOrder: ["工具"],
-    allSites: [userSite],
+    allSites: [userSite, { id: "public-site-1", name: "公共站点一", url: "https://example.org", category: "工具", tags: [], aliases: [], description: "", source: "public" }],
   });
 }
 

@@ -112,6 +112,8 @@ npm run build
 
 默认站点维护在 [`src/data/sites.js`](./src/data/sites.js)，公网后台添加的公共站点存放在 Supabase。博客正文维护在 [`src/content/posts/`](./src/content/posts/) 的 Markdown 文件中；`src/data/posts.generated.js` 是构建产物，不要直接编辑。首页搜索引擎通过管理员后台维护，保存在 Supabase；连接不可用时使用最近一次成功读取的列表或 [`src/data/search-engines.js`](./src/data/search-engines.js) 中的默认值。
 
+用户页面为管理员列出公共网站和自己的私密网站，普通用户只能管理自己的私密网站。管理员添加网站时默认私密，也可以在编辑时切换可见范围；切换会同时保存网站内容并保留原有编号和提交时间。私密网站名称以金色区分。新部署时请在配置管理员和用户站点表后执行 [`supabase/site_visibility.sql`](./supabase/site_visibility.sql)。
+
 ## 搜索引擎管理
 
 登录管理员后台后选择“搜索引擎”，可以添加、编辑、删除、隐藏、显示和上下移动项目，再点击“保存修改”。隐藏的项目保留在后台和原来的排序位置，不会出现在首页；至少保留一个显示中的搜索引擎。搜索链接使用 `{query}` 表示关键词，保存后首页刷新即可读取最新列表。不同管理员同时编辑时，后保存的旧版本会被拒绝，避免覆盖已有修改。

@@ -32,7 +32,7 @@ import {
   requestSupabaseRestWithSession,
   revokeSupabaseSession,
 } from "./features/supabase.js";
-import { mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft } from "./features/user-sites.js";
+import { mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "./features/user-sites.js";
 import { buildPageViewEvent, getAnalyticsVisitorId } from "./features/analytics.js";
 import { renderUserPage as renderUserPageView, renderUserSiteModal as renderUserSiteModalView } from "./pages/user.js";
 
@@ -172,6 +172,9 @@ const state = {
   userSiteQuery: "",
   userSiteCategory: "all",
   userSiteEditingId: "",
+  userSiteEditingSource: "",
+  userSiteEditingUpdatedAt: "",
+  userSiteEditingOriginal: null,
   userSiteModalOpen: false,
   userSettingsOpen: false,
   userSiteDraft: {
@@ -182,10 +185,13 @@ const state = {
     tags: "",
     aliases: "",
     description: "",
+    visibility: "private",
   },
   sync: {
     enabled: SUPABASE_CONFIG.enabled,
     signedIn: false,
+    isAdmin: false,
+    adminCheck: "idle",
     busy: false,
     authMode: "",
     email: "",
@@ -228,6 +234,9 @@ let lastTrackedPagePath = "";
 let publicSitesRetryTimer = 0;
 let publicSitesLoading = false;
 let searchEnginesLoading = false;
+let adminRoleLookupGeneration = 0;
+let siteMutationGeneration = 0;
+let userSessionGeneration = 0;
 let publicSitesLoaded = Boolean(cachedPublicSites);
 let syncSessionRefreshTimer = 0;
 let syncSessionRefreshPromise = null;
@@ -500,7 +509,7 @@ function handleClick(event) {
   const siteLink = event.target.closest("a[data-site-id]");
 
   if (actionButton) {
-    const { action, value, siteId, postId, commandKind, commandId } = actionButton.dataset;
+    const { action, value, siteId, siteSource, postId, commandKind, commandId } = actionButton.dataset;
 
     if (action === "open-command") {
       if (event.detail !== 0) {
@@ -755,7 +764,7 @@ function handleClick(event) {
     }
 
     if (action === "edit-user-site" && siteId) {
-      startEditingUserSite(siteId);
+      startEditingUserSite(siteId, siteSource);
       return;
     }
 
@@ -765,7 +774,7 @@ function handleClick(event) {
     }
 
     if (action === "remove-user-site" && siteId) {
-      removeUserSite(siteId);
+      removeUserSite(siteId, siteSource);
       return;
     }
 
@@ -2122,9 +2131,11 @@ function renderSiteCard(site) {
   const host = getHost(site.url);
   const description = escapeHTML(site.description);
   const isUserSite = site.source === "user";
+  const siteSource = isUserSite ? "private" : "public";
+  const canEditSite = state.section === "user" && state.sync.signedIn && (isUserSite || state.sync.isAdmin);
 
   return `
-    <article class="panel site-card">
+    <article class="panel site-card${isUserSite ? " site-card--private" : ""}" data-site-visibility="${siteSource}">
       <div class="site-card__top">
         ${iconMarkup}
         <button
@@ -2136,13 +2147,14 @@ function renderSiteCard(site) {
         >
           ${isFavorite ? "已收藏" : "收藏"}
         </button>
-        ${isUserSite ? `
+        ${canEditSite ? `
           <button
             type="button"
             class="favorite-button"
             data-action="edit-user-site"
             data-site-id="${escapeHTML(site.id)}"
-            aria-label="编辑自定义站点"
+            data-site-source="${siteSource}"
+            aria-label="编辑${isUserSite ? "私密" : "公共"}网站 ${escapeHTML(site.name)}"
           >
             编辑
           </button>
@@ -2151,7 +2163,8 @@ function renderSiteCard(site) {
             class="favorite-button"
             data-action="remove-user-site"
             data-site-id="${escapeHTML(site.id)}"
-            aria-label="删除自定义站点"
+            data-site-source="${siteSource}"
+            aria-label="删除${isUserSite ? "私密" : "公共"}网站 ${escapeHTML(site.name)}"
           >
             删除
           </button>
@@ -2162,7 +2175,7 @@ function renderSiteCard(site) {
           <span class="site-card__category">${escapeHTML(site.category)}</span>
           <span class="site-card__host">${escapeHTML(host)}</span>
         </div>
-        <h3>${escapeHTML(site.name)}</h3>
+        <h3>${escapeHTML(site.name)}${isUserSite ? '<span class="site-card__privacy-label">（私密网站）</span>' : ""}</h3>
         <div class="site-card__description">
           <p title="${description}">${description}</p>
         </div>
@@ -3186,6 +3199,7 @@ function resumeSignedInSession(successMessage, failurePrefix) {
     }
 
     try {
+      void refreshAdminRole();
       await loadRemoteUserSites();
       render();
       setSyncMessage(successMessage);
@@ -3288,6 +3302,7 @@ async function completeSyncSignIn(session, message) {
   restoreLocalAccountData(state.sync.userId);
   persistSyncSession();
   state.sync.password = "";
+  void refreshAdminRole();
   try {
     await mergeRemotePersonalData();
     setSyncMessage(message);
@@ -3410,6 +3425,10 @@ function signOutSyncAccount() {
   window.clearTimeout(syncSessionRefreshTimer);
   syncSessionRefreshTimer = 0;
   removeSyncSession(localStorage, STORAGE_KEYS.syncSession);
+  adminRoleLookupGeneration += 1;
+  userSessionGeneration += 1;
+  state.sync.isAdmin = false;
+  state.sync.adminCheck = "idle";
   state.userSites = [];
   resetUserSiteDraft();
   state.userSettingsOpen = false;
@@ -3490,6 +3509,7 @@ async function handlePasswordRecoveryRedirect() {
     state.sync.authMode = "recovery";
     state.userSettingsOpen = true;
     persistSyncSession();
+    void refreshAdminRole();
     let recoveryMessage = "已通过重置链接验证，请设置新密码。";
     try {
       await mergeRemotePersonalData();
@@ -3555,6 +3575,7 @@ async function restoreSyncSession() {
   }
 
   try {
+    void refreshAdminRole();
     await mergeRemotePersonalData();
     render();
     setSyncMessage("已连接云端数据库并恢复账号数据。");
@@ -3573,12 +3594,40 @@ function hasStoredSyncSession() {
 }
 
 function applySyncSession(session) {
-  Object.assign(state.sync, normalizeSyncSession(session, {
+  const previousUserId = state.sync.userId;
+  const next = normalizeSyncSession(session, {
     email: state.sync.email,
     userId: state.sync.userId,
     refreshToken: state.sync.refreshToken,
     expiresAt: state.sync.expiresAt,
-  }));
+  });
+  if (previousUserId !== next.userId) {
+    adminRoleLookupGeneration += 1;
+    userSessionGeneration += 1;
+    state.sync.isAdmin = false;
+    state.sync.adminCheck = "idle";
+  }
+  Object.assign(state.sync, next);
+}
+
+async function refreshAdminRole() {
+  if (!state.sync.signedIn || !state.sync.userId) return;
+  const userId = state.sync.userId;
+  const generation = ++adminRoleLookupGeneration;
+  state.sync.adminCheck = "checking";
+  try {
+    const signal = globalThis.AbortSignal?.timeout?.(8000);
+    const rows = await requestSupabaseRest(`/rest/v1/admin_users?user_id=eq.${encodeURIComponent(userId)}&select=user_id`, { signal });
+    if (generation !== adminRoleLookupGeneration || !state.sync.signedIn || state.sync.userId !== userId) return;
+    if (!Array.isArray(rows)) throw new Error("管理员权限响应格式无效。");
+    state.sync.isAdmin = rows.some((row) => row.user_id === userId);
+    state.sync.adminCheck = "ready";
+  } catch {
+    if (generation !== adminRoleLookupGeneration || !state.sync.signedIn || state.sync.userId !== userId) return;
+    state.sync.isAdmin = false;
+    state.sync.adminCheck = "error";
+  }
+  if (state.section === "user") render({ preserveScroll: true });
 }
 
 function persistSyncSession() {
@@ -3684,13 +3733,18 @@ async function loadRemotePublicSites({ retryIndex = 0, force = false } = {}) {
   }
 
   publicSitesLoading = true;
+  const startedGeneration = siteMutationGeneration;
 
   try {
     const rows = await requestSupabaseRest(
-      "/rest/v1/public_sites?select=id,name,url,category,tags,icon,description,aliases,sort_order,created_at&order=created_at.desc",
+      "/rest/v1/public_sites?select=id,name,url,category,tags,icon,description,aliases,sort_order,created_at,updated_at&order=created_at.desc",
       { auth: false },
     );
     const remoteSites = normalizePublicSiteRows(rows, normalizeRemotePublicSite);
+    if (startedGeneration !== siteMutationGeneration) {
+      scheduleRemotePublicSitesRetry(0);
+      return;
+    }
     if (!remoteSites) {
       throw new Error("公共站点响应格式无效。");
     }
@@ -3755,9 +3809,13 @@ function scheduleRemotePublicSitesRetry(retryIndex) {
 }
 
 async function loadRemoteUserSites() {
+  const userId = state.sync.userId;
+  const startedGeneration = siteMutationGeneration;
+  const startedSession = userSessionGeneration;
   const rows = await requestSupabaseRest(
-    `/rest/v1/user_sites?user_id=eq.${encodeURIComponent(state.sync.userId)}&select=id,name,url,category,tags,aliases,icon,description,created_at&order=created_at.desc`,
+    `/rest/v1/user_sites?user_id=eq.${encodeURIComponent(userId)}&select=id,name,url,category,tags,aliases,icon,description,created_at,updated_at&order=created_at.desc`,
   );
+  if (!state.sync.signedIn || state.sync.userId !== userId || startedSession !== userSessionGeneration || startedGeneration !== siteMutationGeneration) return;
   state.userSites = Array.isArray(rows) ? rows.map(normalizeRemoteUserSite).filter(Boolean) : [];
   persistCachedUserSites();
   rebuildSiteIndexes();
@@ -3847,9 +3905,15 @@ async function addUserSite() {
     return;
   }
 
-  const site = normalizeUserSiteDraft(state.userSiteDraft);
+  const site = preserveUnchangedSiteFields(normalizeUserSiteDraft(state.userSiteDraft), state.userSiteDraft, state.userSiteEditingOriginal);
   if (!site) {
     setSyncMessage("请填写站点名称、有效链接和分类。");
+    return;
+  }
+
+  const visibility = state.userSiteDraft.visibility === "public" ? "public" : "private";
+  if (visibility === "public" && !state.sync.isAdmin) {
+    setSyncMessage("只有管理员可以添加或修改公共网站。");
     return;
   }
 
@@ -3858,59 +3922,94 @@ async function addUserSite() {
     return;
   }
 
-  setSyncBusy(true, "正在添加自定义站点...");
+  const userId = state.sync.userId;
+  setSyncBusy(true, "正在添加网站...", { preserveScroll: true });
 
   try {
     const savedSite = {
       ...site,
-      id: `user-site-${Date.now()}`,
-      user_id: state.sync.userId,
+      id: `user-site-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      ...(visibility === "private" ? { user_id: userId } : {}),
     };
-    await requestSupabaseRest("/rest/v1/user_sites", {
+    const rows = await requestSupabaseRest(`/rest/v1/${visibility === "public" ? "public_sites" : "user_sites"}`, {
       method: "POST",
-      headers: { Prefer: "return=minimal" },
+      headers: { Prefer: "return=representation" },
       body: JSON.stringify(savedSite),
     });
+    if (!state.sync.signedIn || state.sync.userId !== userId) return;
+    if (!Array.isArray(rows) || rows.length !== 1) throw new Error("无法确认保存结果，请刷新网站列表后再试。");
+    applyManagedSiteChange("", visibility, rows[0]);
     resetUserSiteDraft();
-    await loadRemoteUserSites();
-    setSyncMessage("自定义站点已添加。");
+    setSyncMessage(visibility === "public" ? "公共网站已添加。" : "私密网站已添加。");
   } catch (error) {
     setSyncMessage(`添加失败：${getErrorMessage(error)}`);
   } finally {
-    setSyncBusy(false);
+    setSyncBusy(false, "", { preserveScroll: true });
   }
 }
 
 async function updateUserSite(siteId, site) {
-  if (!state.sync.signedIn || state.sync.busy || !state.userSites.some((item) => item.id === siteId)) {
+  const source = state.userSiteEditingSource;
+  const original = getManagedSite(siteId, source);
+  if (!state.sync.signedIn || state.sync.busy || !original) {
     return;
   }
 
-  setSyncBusy(true, "正在保存自定义站点...");
+  const target = state.userSiteDraft.visibility === "public" ? "public" : "private";
+  if ((source === "public" || target === "public") && !state.sync.isAdmin) {
+    setSyncMessage("只有管理员可以修改公共网站。");
+    return;
+  }
+  const expectedUpdatedAt = state.userSiteEditingUpdatedAt;
+  if (!expectedUpdatedAt) {
+    setSyncMessage("网站数据尚未同步，请关闭表单并刷新后重试。");
+    return;
+  }
+
+  const userId = state.sync.userId;
+  setSyncBusy(true, "正在保存网站...", { preserveScroll: true });
 
   try {
-    await requestSupabaseRest(`/rest/v1/user_sites?id=eq.${encodeURIComponent(siteId)}`, {
-      method: "PATCH",
-      headers: { Prefer: "return=minimal" },
-      body: JSON.stringify(site),
-    });
+    let row;
+    if (source !== target) {
+      row = await requestSupabaseRest("/rest/v1/rpc/move_site_visibility", {
+        method: "POST",
+        body: JSON.stringify({
+          p_site_id: siteId, p_from_visibility: source, p_to_visibility: target,
+          p_expected_updated_at: expectedUpdatedAt, p_site: site,
+        }),
+      });
+    } else {
+      const table = source === "public" ? "public_sites" : "user_sites";
+      const rows = await requestSupabaseRest(`/rest/v1/${table}?id=eq.${encodeURIComponent(siteId)}&updated_at=eq.${encodeURIComponent(expectedUpdatedAt)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ ...site, updated_at: new Date().toISOString() }),
+      });
+      if (!Array.isArray(rows) || rows.length !== 1) throw new Error("网站已被修改或删除，请刷新后重试。");
+      row = rows[0];
+    }
+    if (!state.sync.signedIn || state.sync.userId !== userId) return;
+    applyManagedSiteChange(source, target, row);
     resetUserSiteDraft();
-    await loadRemoteUserSites();
-    setSyncMessage("自定义站点已更新。");
+    setSyncMessage(target === "public" ? "公共网站已更新。" : "私密网站已更新。");
   } catch (error) {
     setSyncMessage(`保存失败：${getErrorMessage(error)}`);
   } finally {
-    setSyncBusy(false);
+    setSyncBusy(false, "", { preserveScroll: true });
   }
 }
 
-function startEditingUserSite(siteId) {
-  const site = state.userSites.find((item) => item.id === siteId);
+function startEditingUserSite(siteId, source) {
+  const site = getManagedSite(siteId, source);
   if (!site || state.sync.busy) {
     return;
   }
 
   state.userSiteEditingId = site.id;
+  state.userSiteEditingSource = source;
+  state.userSiteEditingUpdatedAt = site.updatedAt || "";
+  state.userSiteEditingOriginal = { ...site, tags: [...(site.tags || [])], aliases: [...(site.aliases || [])] };
   state.userSiteModalOpen = true;
   state.userSettingsOpen = false;
   state.userSiteDraft = {
@@ -3921,15 +4020,16 @@ function startEditingUserSite(siteId) {
     tags: Array.isArray(site.tags) ? site.tags.join("，") : "",
     aliases: Array.isArray(site.aliases) ? site.aliases.join("，") : "",
     description: getEditableUserSiteDescription(site.description),
+    visibility: source,
   };
-  setSyncMessage("正在编辑自定义站点，保存后会更新原记录。");
-  render({ focusSelector: '[data-user-site-field="url"]' });
+  setSyncMessage(site.updatedAt ? "编辑后保存修改。" : "网站数据尚未同步，请关闭表单并刷新后重试。");
+  render({ preserveScroll: true, focusSelector: '[data-user-site-field="url"]' });
 }
 
 function cancelEditingUserSite() {
   resetUserSiteDraft();
   setSyncMessage("已取消编辑。");
-  render();
+  render({ preserveScroll: true });
 }
 
 function openAddUserSiteModal() {
@@ -3937,7 +4037,7 @@ function openAddUserSiteModal() {
   state.userSiteModalOpen = true;
   state.userSettingsOpen = false;
   setSyncMessage("填写网址后可一键识别站点信息。");
-  render({ focusSelector: '[data-user-site-field="url"]' });
+  render({ preserveScroll: true, focusSelector: '[data-user-site-field="url"]' });
 }
 
 function appendUserSiteDraftTag(tag) {
@@ -4030,37 +4130,72 @@ function getEditableUserSiteDescription(description) {
 
 function resetUserSiteDraft() {
   state.userSiteEditingId = "";
+  state.userSiteEditingSource = "";
+  state.userSiteEditingUpdatedAt = "";
+  state.userSiteEditingOriginal = null;
   state.userSiteModalOpen = false;
-  state.userSiteDraft = { name: "", url: "", icon: "", category: "", tags: "", aliases: "", description: "" };
+  state.userSiteDraft = { name: "", url: "", icon: "", category: "", tags: "", aliases: "", description: "", visibility: "private" };
 }
 
-async function removeUserSite(siteId) {
-  if (!state.sync.signedIn || state.sync.busy || !state.userSites.some((site) => site.id === siteId)) {
+function getManagedSite(siteId, source) {
+  if (source === "private") return state.userSites.find((site) => site.id === siteId);
+  if (source === "public" && state.sync.isAdmin) return publicSites.find((site) => site.id === siteId);
+  return null;
+}
+
+function applyManagedSiteChange(source, target, row) {
+  const normalized = target === "public" ? normalizeRemotePublicSite(row) : normalizeRemoteUserSite(row);
+  if (!normalized) throw new Error("网站已保存，但返回的数据无效，请刷新列表。");
+  siteMutationGeneration += 1;
+  if (source === "private" || target === "private") state.userSites = state.userSites.filter((site) => site.id !== normalized.id);
+  if (source === "public" || target === "public") publicSites = publicSites.filter((site) => site.id !== normalized.id);
+  if (target === "public") { publicSites.unshift(normalized); publicSitesLoaded = true; }
+  else state.userSites.unshift(normalized);
+  if (source === "public" || target === "public") persistCachedPublicSites();
+  if (source === "private" || target === "private") persistCachedUserSites();
+  rebuildSiteIndexes();
+}
+
+async function removeUserSite(siteId, source) {
+  const target = getManagedSite(siteId, source);
+  if (!state.sync.signedIn || state.sync.busy || !target) {
     return;
   }
 
-  setSyncBusy(true, "正在删除自定义站点...");
+  if (!target.updatedAt) {
+    setSyncMessage("网站数据尚未同步，请刷新后重试。");
+    return;
+  }
+  const prompt = source === "public" ? `确定删除公共网站“${target.name}”？删除后所有访客都无法看到它。` : `确定删除私密网站“${target.name}”？`;
+  if (!window.confirm(prompt)) return;
+
+  const userId = state.sync.userId;
+  setSyncBusy(true, "正在删除网站...", { preserveScroll: true });
 
   try {
-    await requestSupabaseRest(`/rest/v1/user_sites?id=eq.${encodeURIComponent(siteId)}`, {
+    const table = source === "public" ? "public_sites" : "user_sites";
+    const rows = await requestSupabaseRest(`/rest/v1/${table}?id=eq.${encodeURIComponent(siteId)}&updated_at=eq.${encodeURIComponent(target.updatedAt)}`, {
       method: "DELETE",
-      headers: { Prefer: "return=minimal" },
+      headers: { Prefer: "return=representation" },
     });
-    state.userSites = state.userSites.filter((site) => site.id !== siteId);
+    if (!state.sync.signedIn || state.sync.userId !== userId) return;
+    if (!Array.isArray(rows) || rows.length !== 1) throw new Error("网站已被修改或删除，请刷新后重试。");
+    siteMutationGeneration += 1;
+    if (source === "public") { publicSites = publicSites.filter((site) => site.id !== siteId); persistCachedPublicSites(); }
+    else { state.userSites = state.userSites.filter((site) => site.id !== siteId); persistCachedUserSites(); }
     if (state.userSiteEditingId === siteId) {
       resetUserSiteDraft();
     }
     state.favorites.delete(siteId);
     state.recent = state.recent.filter((id) => id !== siteId);
-    persistCachedUserSites();
     rebuildSiteIndexes();
     saveFavorites();
     saveRecent();
-    setSyncMessage("自定义站点已删除。");
+    setSyncMessage(source === "public" ? "公共网站已删除。" : "私密网站已删除。");
   } catch (error) {
     setSyncMessage(`删除失败：${getErrorMessage(error)}`);
   } finally {
-    setSyncBusy(false);
+    setSyncBusy(false, "", { preserveScroll: true });
   }
 }
 
@@ -4202,7 +4337,7 @@ function setSyncBusy(busy, message = "", options = {}) {
     return;
   }
 
-  render();
+  render({ preserveScroll: Boolean(options.preserveScroll) });
 }
 
 function setSyncMessage(message) {
@@ -4211,9 +4346,7 @@ function setSyncMessage(message) {
 }
 
 function syncStatusText() {
-  if (refs.syncStatus) {
-    refs.syncStatus.textContent = state.sync.message;
-  }
+  root.querySelectorAll('[data-role="sync-status"]').forEach((node) => { node.textContent = state.sync.message; });
 }
 
 function getErrorMessage(error) {
@@ -4238,8 +4371,12 @@ function translateErrorMessage(message) {
     return "邮箱还没有完成确认，请先到邮箱点击确认链接。";
   }
 
-  if (/already registered|already exists|user already registered|duplicate/i.test(message)) {
+  if (/already registered|user already registered|email.*already exists/i.test(message)) {
     return "这个邮箱已经注册过，请直接登录。";
+  }
+
+  if (/duplicate key|unique constraint/i.test(message)) {
+    return "网站已存在或编号冲突，请刷新后重试。";
   }
 
   if (/password.*weak|weak password|password.*short/i.test(message)) {

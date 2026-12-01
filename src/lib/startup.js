@@ -27,6 +27,7 @@ export function hasSamePublicSites(leftSites = [], rightSites = []) {
       && leftSite.description === rightSite.description
       && leftSite.icon === rightSite.icon
       && String(leftSite.createdAt || "") === String(rightSite.createdAt || "")
+      && String(leftSite.updatedAt || "") === String(rightSite.updatedAt || "")
       && JSON.stringify(leftSite.tags || []) === JSON.stringify(rightSite.tags || [])
       && JSON.stringify(leftSite.aliases || []) === JSON.stringify(rightSite.aliases || [])
     );
