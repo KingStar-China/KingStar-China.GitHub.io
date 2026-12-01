@@ -6837,7 +6837,8 @@ html.has-user-modal body {
 .toolbar--nav .toolbar__footer[hidden] { display: none; }
 
 @media (min-width: 1100px) {
-  .category-block > .site-grid {
+  .category-block > .site-grid,
+  .user-site-category > .site-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

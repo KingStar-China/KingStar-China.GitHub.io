@@ -7,7 +7,7 @@ import {
   persistPersonalDataAccount,
   switchPersonalDataAccount,
 } from "../src/features/personal-data.js";
-import { renderUserPage, renderUserSiteModal } from "../src/pages/user.js";
+import { getUserSiteGroups, renderUserPage, renderUserSiteModal } from "../src/pages/user.js";
 
 test("个人数据快照会在站点索引可用后保留最近访问", () => {
   const validSiteIds = new Set(["default-site", "remote-user-site"]);
@@ -201,6 +201,24 @@ test("账户设置只在设置弹窗中显示同步和密码操作", () => {
   assert.match(markup, /data-action="sync-now"/);
   assert.match(markup, /data-role="sync-current-password"/);
   assert.match(markup, /data-action="sync-sign-out"/);
+});
+
+test("用户后台每个分类只预览四个网站，搜索仍可找到预览外的网站", () => {
+  const userSites = [
+    ...Array.from({ length: 5 }, (_, index) => ({ id: `tool-${index + 1}`, name: `工具网站${index + 1}`, url: "https://example.com/", category: "工具", tags: [], aliases: [], source: "user" })),
+    ...Array.from({ length: 4 }, (_, index) => ({ id: `study-${index + 1}`, name: `学习网站${index + 1}`, url: "https://example.com/", category: "学习", tags: [], aliases: [], source: "user" })),
+  ];
+  const markup = renderTestUserPage({ userSites });
+  assert.match(markup, /匹配 9 \/ 9/);
+  assert.match(markup, /data-site-id="tool-4"/);
+  assert.doesNotMatch(markup, /data-site-id="tool-5"/);
+  assert.match(markup, /data-site-id="study-4"/);
+  assert.equal((markup.match(/data-action="open-category-modal"/g) || []).length, 1);
+
+  const filtered = renderTestUserPage({ userSites, userSiteQuery: "工具网站5" });
+  assert.match(filtered, /data-site-id="tool-5"/);
+  assert.doesNotMatch(filtered, /data-action="open-category-modal"/);
+  assert.deepEqual(getUserSiteGroups({ userSiteQuery: "工具网站5", userSiteCategory: "all" }, userSites).map((group) => [group.title, group.sites.map((site) => site.id)]), [["工具", ["tool-5"]]]);
 });
 
 function renderTestUserPage(stateOverrides = {}) {

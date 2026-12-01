@@ -34,7 +34,7 @@ import {
 } from "./features/supabase.js";
 import { getCategorySites, getCategoryVisibilityCandidates, mergeSitesBySubmittedAt, normalizeRemoteUserSite, normalizeUserSiteDraft, preserveUnchangedSiteFields } from "./features/user-sites.js";
 import { buildPageViewEvent, getAnalyticsVisitorId } from "./features/analytics.js";
-import { renderUserPage as renderUserPageView, renderUserSiteModal as renderUserSiteModalView } from "./pages/user.js";
+import { getUserSiteGroups, renderUserPage as renderUserPageView, renderUserSiteModal as renderUserSiteModalView } from "./pages/user.js";
 
 /**
  * @typedef {Object} SiteItem
@@ -622,6 +622,7 @@ function handleClick(event) {
         state.userSiteCategory = "all";
       }
       state.section = nextSection;
+      state.categoryModal.title = "";
       state.userSiteModalOpen = false;
       state.categoryRename = null;
       state.userSettingsOpen = false;
@@ -708,15 +709,15 @@ function handleClick(event) {
     }
 
     if (action === "open-category-modal") {
+      if (!getCurrentCategoryGroups().some((group) => group.title === value)) return;
       state.categoryModal.title = value;
       state.categoryModal.visibleCount = CATEGORY_MODAL_BATCH_SIZE;
-      render();
+      render({ preserveScroll: true, focusSelector: ".category-modal__close" });
       return;
     }
 
     if (action === "close-category-modal") {
-      state.categoryModal.title = "";
-      render();
+      closeCategoryModal();
       return;
     }
 
@@ -909,6 +910,12 @@ function handleKeydown(event) {
     return;
   }
 
+  if (event.key === "Escape" && state.categoryModal.title && !state.commandOpen) {
+    event.preventDefault();
+    closeCategoryModal();
+    return;
+  }
+
   if (event.target.matches('[data-role="engine-search"]') && event.key === "Enter") {
     event.preventDefault();
     submitEngineSearch();
@@ -1000,8 +1007,13 @@ function handleKeydown(event) {
 function render(options = {}) {
   resetDerivedDataCaches();
   const scrollY = options.preserveScroll ? window.scrollY : null;
+  const previousModalTitle = refs.categoryModalScroller?.closest(".category-modal")?.dataset.categoryTitle;
+  const previousModalScroll = refs.categoryModalScroller?.scrollTop;
   state.blogPage = clampPage(state.blogPage);
-  document.documentElement.classList.toggle("has-user-modal", state.userSiteModalOpen || Boolean(state.categoryRename) || state.userSettingsOpen);
+  const userCategoryModalOpen = state.section === "user" && Boolean(state.categoryModal.title)
+    && getCurrentCategoryGroups().some((group) => group.title === state.categoryModal.title);
+  if (state.section === "user" && state.categoryModal.title && !userCategoryModalOpen) state.categoryModal.title = "";
+  document.documentElement.classList.toggle("has-user-modal", state.userSiteModalOpen || Boolean(state.categoryRename) || state.userSettingsOpen || userCategoryModalOpen);
   root.querySelector(".app-shell")?.classList.toggle("is-article-view", state.section === "blog-detail");
   root.querySelector(".app-shell")?.classList.toggle("is-user-view", state.section === "user" || state.section === "login");
   refs.themeShelf.classList.toggle("is-expanded", state.themeShelfExpanded);
@@ -1032,6 +1044,9 @@ function render(options = {}) {
   refs.engineSearchInput = refs.heroSearch.querySelector('[data-role="engine-search"]');
   syncHeroSearchBox();
   syncContentRefs();
+  if (refs.categoryModalScroller && previousModalTitle === state.categoryModal.title && previousModalScroll != null) {
+    refs.categoryModalScroller.scrollTop = previousModalScroll;
+  }
 
   syncActiveHeading();
   syncActiveTocLink();
@@ -1663,7 +1678,8 @@ function renderContent() {
 }
 
 function renderUserPage() {
-  return renderUserPageView({ state, escapeHTML, getHost, renderSiteCard, categoryOrder, allSites: sites });
+  const content = renderUserPageView({ state, escapeHTML, getHost, renderSiteCard, categoryOrder, allSites: sites, previewLimit: CATEGORY_PREVIEW_LIMIT });
+  return state.section === "user" && state.sync.signedIn ? `${content}${renderCategoryModal(getCurrentCategoryGroups())}` : content;
 }
 
 function renderWorkbench() {
@@ -1889,9 +1905,10 @@ function renderCategoryModal(groups) {
   const visibleCount = Math.min(state.categoryModal.visibleCount, group.sites.length);
   const visibleSites = group.sites.slice(0, visibleCount);
   const remaining = group.sites.length - visibleCount;
+  const inactive = state.userSiteModalOpen || state.categoryRename || state.userSettingsOpen;
 
   return `
-    <div class="category-modal" role="dialog" aria-modal="true" aria-labelledby="category-modal-title">
+    <div class="category-modal" data-category-title="${escapeHTML(group.title)}" role="dialog" aria-modal="true" aria-labelledby="category-modal-title" ${inactive ? 'inert aria-hidden="true"' : ""}>
       <button type="button" class="category-modal__backdrop" data-action="close-category-modal" aria-label="关闭分类列表"></button>
       <article class="panel category-modal__card">
         <div class="category-modal__head">
@@ -1915,6 +1932,23 @@ function renderCategoryModal(groups) {
   `;
 }
 
+function getCurrentCategoryGroups() {
+  if (state.section === "user" && state.sync.signedIn) {
+    return getUserSiteGroups(state, state.sync.isAdmin ? sites : state.userSites);
+  }
+  return state.section === "nav" ? getGroupedSites(getVisibleSites()) : [];
+}
+
+function closeCategoryModal() {
+  const previousTitle = state.categoryModal.title;
+  state.categoryModal.title = "";
+  render({ preserveScroll: true });
+  requestAnimationFrame(() => {
+    [...refs.content.querySelectorAll('button[data-action="open-category-modal"]')]
+      .find((button) => button.dataset.value === previousTitle)?.focus({ preventScroll: true });
+  });
+}
+
 function handleCategoryModalScroll(event) {
   const scroller = event.currentTarget;
   if (!state.categoryModal.title) {
@@ -1926,8 +1960,7 @@ function handleCategoryModalScroll(event) {
     return;
   }
 
-  const group = getGroupedSites(getVisibleSites())
-    .find((item) => item.title === state.categoryModal.title);
+  const group = getCurrentCategoryGroups().find((item) => item.title === state.categoryModal.title);
   if (!group || state.categoryModal.visibleCount >= group.sites.length) {
     return;
   }
@@ -3479,6 +3512,7 @@ function signOutSyncAccount() {
   state.sync.adminCheck = "idle";
   state.userSites = [];
   resetUserSiteDraft();
+  state.categoryModal.title = "";
   state.categoryRename = null;
   state.userSettingsOpen = false;
   rebuildSiteIndexes();
@@ -4686,6 +4720,7 @@ function handlePopState() {
   const previousPostId = state.selectedPostId;
   const previousBlogPage = state.blogPage;
   hydrateFromLocation();
+  if (state.section !== previousSection) state.categoryModal.title = "";
   render();
 
   const changedToPost = state.section === "blog-detail" && (previousSection !== "blog-detail" || previousPostId !== state.selectedPostId);

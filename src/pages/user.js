@@ -1,6 +1,6 @@
 import { getCategorySites, getCategoryVisibilityCandidates } from "../features/user-sites.js";
 
-export function renderUserPage({ state, escapeHTML, getHost, renderSiteCard, categoryOrder, allSites }) {
+export function renderUserPage({ state, escapeHTML, getHost, renderSiteCard, categoryOrder, allSites, previewLimit = 4 }) {
   if (!state.sync.signedIn) {
     if (state.section === "user") {
       return renderRestoringUserPage();
@@ -10,7 +10,7 @@ export function renderUserPage({ state, escapeHTML, getHost, renderSiteCard, cat
 
   return `
     <section class="user-portal">
-      ${renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrder, allSites })}
+      ${renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrder, allSites, previewLimit })}
       ${state.userSettingsOpen ? renderUserSettingsModal({ state, escapeHTML }) : ""}
     </section>
   `;
@@ -136,7 +136,7 @@ function renderUserSettingsModal({ state, escapeHTML }) {
   `;
 }
 
-function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrder, allSites }) {
+function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrder, allSites, previewLimit }) {
   const disabled = state.sync.busy ? "disabled" : "";
   const managedSites = state.sync.isAdmin ? allSites : state.userSites;
   const categoryOptions = getUserSiteCategories(categoryOrder, managedSites);
@@ -181,9 +181,9 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
             <option value="all">全部分类</option>
             ${filterCategories.map((category) => `<option value="${escapeHTML(category)}"${state.userSiteCategory === category ? " selected" : ""}>${escapeHTML(category)}</option>`).join("")}
           </select>
-          <span class="workbench-helper">显示 ${filteredSites.length} / ${managedSites.length}</span>
+          <span class="workbench-helper">匹配 ${filteredSites.length} / ${managedSites.length}</span>
         </div>
-        ${filteredSites.length > 0 ? renderUserSitesList({ sites: filteredSites, managedSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin, busy: state.sync.busy }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
+        ${filteredSites.length > 0 ? renderUserSitesList({ sites: filteredSites, managedSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin, busy: state.sync.busy, previewLimit }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
       ` : `
         <div class="user-sites-empty">
           <h3>${state.sync.isAdmin ? "还没有网站" : "还没有个人网站"}</h3>
@@ -369,7 +369,7 @@ function getUserDisplayName(state) {
   return state.sync.userEmail || state.sync.email || "我的账号";
 }
 
-function renderUserSitesList({ sites, managedSites, escapeHTML, renderSiteCard, isAdmin, busy }) {
+function renderUserSitesList({ sites, managedSites, escapeHTML, renderSiteCard, isAdmin, busy, previewLimit }) {
   const groups = groupUserSitesByCategory(sites);
 
   return `
@@ -390,15 +390,20 @@ function renderUserSitesList({ sites, managedSites, escapeHTML, renderSiteCard, 
                 <button type="button" class="user-page-button user-page-button--secondary" data-action="set-category-visibility" data-value="${escapeHTML(group.title)}" data-visibility="private" ${busy || !getCategoryVisibilityCandidates(managedSites, group.title, "private").length ? "disabled" : ""}>整类设为私密</button>
               ` : ""}
               <span class="section-count">${group.sites.length}</span>
+              ${group.sites.length > previewLimit ? `<button type="button" class="section-more" data-action="open-category-modal" data-value="${escapeHTML(group.title)}" aria-label="查看更多 ${escapeHTML(group.title)}">查看更多</button>` : ""}
             </div>
           </div>
           <div class="site-grid">
-            ${group.sites.map((site) => renderSiteCard(site)).join("")}
+            ${group.sites.slice(0, previewLimit).map((site) => renderSiteCard(site)).join("")}
           </div>
         </section>
       `).join("")}
     </div>
   `;
+}
+
+export function getUserSiteGroups(state, sites) {
+  return groupUserSitesByCategory(getFilteredUserSites(state, sites));
 }
 
 function getFilteredUserSites(state, sites) {
