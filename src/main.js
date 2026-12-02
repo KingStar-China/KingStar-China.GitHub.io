@@ -4028,33 +4028,39 @@ async function pinSite(siteId, source, inCategoryModal) {
   await promoteNavigationItem(source === "public" ? "global" : "personal", "site", site.id, inCategoryModal);
 }
 
-async function promoteNavigationItem(scope, itemType, key, inCategoryModal = false) {
+async function saveNavigationPromotion(scope, itemType, key) {
   const userId = state.sync.userId;
+  const sessionGeneration = userSessionGeneration;
+  const row = await requestSupabaseRest("/rest/v1/rpc/promote_navigation_item", {
+    method: "POST",
+    body: JSON.stringify({ p_scope: scope, p_item_type: itemType, p_item_key: key }),
+  });
+  if (!state.sync.signedIn || state.sync.userId !== userId || userSessionGeneration !== sessionGeneration) return false;
+  const normalized = normalizeOrderPins([row], scope, userId);
+  if (normalized.length !== 1 || normalized[0].item_type !== itemType || normalized[0].item_key !== key) {
+    throw new Error("无法确认排序结果，请刷新后重试。");
+  }
+  orderMutationGeneration += 1;
+  if (scope === "global") {
+    globalOrderPins = mergeOrderPins(globalOrderPins, normalized);
+    saveCachedOrderPins(STORAGE_KEYS.globalOrderPins, globalOrderPins);
+  } else {
+    personalOrderPins = mergeOrderPins(personalOrderPins, normalized);
+    saveCachedOrderPins(getPersonalOrderCacheKey(userId), personalOrderPins);
+  }
+  updateOrderPriorities();
+  if (scope === "global") void loadGlobalOrderPins();
+  else void loadPersonalOrderPins();
+  return true;
+}
+
+async function promoteNavigationItem(scope, itemType, key, inCategoryModal = false) {
   let succeeded = false;
   setSyncBusy(true, itemType === "site" ? "正在调整网站顺序..." : "正在调整分类顺序...", { preserveScroll: true });
   try {
-    const row = await requestSupabaseRest("/rest/v1/rpc/promote_navigation_item", {
-      method: "POST",
-      body: JSON.stringify({ p_scope: scope, p_item_type: itemType, p_item_key: key }),
-    });
-    if (!state.sync.signedIn || state.sync.userId !== userId) return;
-    const normalized = normalizeOrderPins([row], scope, userId);
-    if (normalized.length !== 1 || normalized[0].item_type !== itemType || normalized[0].item_key !== key) {
-      throw new Error("无法确认排序结果，请刷新后重试。");
-    }
-    orderMutationGeneration += 1;
-    if (scope === "global") {
-      globalOrderPins = mergeOrderPins(globalOrderPins, normalized);
-      saveCachedOrderPins(STORAGE_KEYS.globalOrderPins, globalOrderPins);
-    } else {
-      personalOrderPins = mergeOrderPins(personalOrderPins, normalized);
-      saveCachedOrderPins(getPersonalOrderCacheKey(userId), personalOrderPins);
-    }
-    updateOrderPriorities();
+    if (!await saveNavigationPromotion(scope, itemType, key)) return;
     setSyncMessage(itemType === "site" ? "网站已移至分类最前。" : `“${key}”分类已移至最前。`);
     succeeded = true;
-    if (scope === "global") void loadGlobalOrderPins();
-    else void loadPersonalOrderPins();
   } catch (error) {
     const message = getErrorMessage(error);
     setSyncMessage(`未能确认排序结果：${message}${message.includes("刷新") ? "" : " 请刷新后查看。"}`);
@@ -4168,6 +4174,7 @@ async function addUserSite() {
   }
 
   const userId = state.sync.userId;
+  const sessionGeneration = userSessionGeneration;
   setSyncBusy(true, "正在添加网站...", { preserveScroll: true });
 
   try {
@@ -4181,11 +4188,20 @@ async function addUserSite() {
       headers: { Prefer: "return=representation" },
       body: JSON.stringify(savedSite),
     });
-    if (!state.sync.signedIn || state.sync.userId !== userId) return;
+    if (!state.sync.signedIn || state.sync.userId !== userId || userSessionGeneration !== sessionGeneration) return;
     if (!Array.isArray(rows) || rows.length !== 1) throw new Error("无法确认保存结果，请刷新网站列表后再试。");
     applyManagedSiteChange("", visibility, rows[0]);
     resetUserSiteDraft();
-    setSyncMessage(visibility === "public" ? "公共网站已添加。" : "私密网站已添加。");
+    const label = visibility === "public" ? "公共网站" : "私密网站";
+    setSyncMessage(`${label}已添加，正在调整顺序...`);
+    try {
+      if (!await saveNavigationPromotion(visibility === "public" ? "global" : "personal", "site", savedSite.id)) return;
+      setSyncMessage(`${label}已添加并排在分类最前。`);
+    } catch {
+      if (state.sync.signedIn && state.sync.userId === userId && userSessionGeneration === sessionGeneration) {
+        setSyncMessage(`${label}已添加，但自动置顶未确认，可查看顺序或点击“置顶”重试。`);
+      }
+    }
   } catch (error) {
     setSyncMessage(`添加失败：${getErrorMessage(error)}`);
   } finally {

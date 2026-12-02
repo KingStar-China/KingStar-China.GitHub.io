@@ -118,7 +118,7 @@ npm run build
 
 用户页面的分类标题旁可直接改名，可输入新名称或选择已有分类进行合并。管理员修改公共网站和自己的私密网站，普通用户只修改自己的私密网站；搜索筛选不会缩小操作范围。新部署还需执行 [`supabase/category_rename.sql`](./supabase/category_rename.sql)。
 
-用户页面可以将网站或分类移到最前，后一次操作排在前面。管理员调整公共网站或包含公共网站的分类时，顺序对访客生效；私密网站和私密分类的顺序仅对所属账号生效。新部署还需执行 [`supabase/navigation_order_pins.sql`](./supabase/navigation_order_pins.sql)。
+用户页面可以将网站或分类移到最前，后一次操作排在前面；新添加的网站会自动排在所属分类最前。管理员调整公共网站或包含公共网站的分类时，顺序对访客生效；私密网站和私密分类的顺序仅对所属账号生效。新部署还需执行 [`supabase/navigation_order_pins.sql`](./supabase/navigation_order_pins.sql)。
 
 ## 搜索引擎管理
 
