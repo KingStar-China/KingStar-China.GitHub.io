@@ -6480,15 +6480,11 @@ html.has-user-modal body {
 }
 
 .user-site-filter {
-  grid-template-columns: minmax(220px, 1fr) minmax(170px, 0.32fr) auto auto;
+  grid-template-columns: minmax(220px, 1fr) minmax(170px, 0.32fr) auto;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--surface-soft);
-}
-
-.user-site-filter .workbench-helper {
-  white-space: nowrap;
 }
 
 .user-site-list {
@@ -6711,16 +6707,6 @@ h2.category-title--private { color: #854100; }
   color: #ef8d8d;
 }
 
-@media (max-width: 1000px) {
-  .user-site-filter {
-    grid-template-columns: minmax(0, 1fr) minmax(170px, 0.5fr) auto;
-  }
-
-  .user-site-filter .user-sites-manager__actions {
-    grid-column: 1 / -1;
-  }
-}
-
 @media (max-width: 760px) {
   .app-shell.is-login-view .hero {
     grid-template-columns: 1fr;
@@ -6764,10 +6750,6 @@ h2.category-title--private { color: #854100; }
 
   .user-site-filter {
     grid-template-columns: 1fr;
-  }
-
-  .user-site-filter .user-sites-manager__actions {
-    grid-column: auto;
   }
 
   .user-site-filter .workbench-helper {

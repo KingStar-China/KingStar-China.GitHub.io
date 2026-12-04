@@ -158,33 +158,33 @@ function renderUserSitesManager({ state, escapeHTML, renderSiteCard, categoryOrd
           <p>${state.sync.isAdmin ? "管理公共网站和你的私密网站，私密网站名称用醒目颜色区分。" : "这里只显示你的私密网站。"}</p>
           ${state.sync.adminCheck === "error" ? '<p role="status">暂时无法确认账户权限，请检查网络后刷新。</p>' : ""}
         </div>
-      </header>
-      <p class="workbench-helper user-sites-manager__status" data-role="sync-status" role="status" aria-live="polite">${escapeHTML(state.sync.message)}</p>
-      <div class="user-site-filter">
-        <input
-          class="workbench-input"
-          type="search"
-          name="user-site-filter"
-          data-role="user-site-search"
-          value="${escapeHTML(state.userSiteQuery)}"
-          placeholder="${state.sync.isAdmin ? "搜索网站" : "搜索我的站点"}"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          data-lpignore="true"
-          data-1p-ignore
-        >
-        <select class="workbench-input" data-role="user-site-category-filter">
-          <option value="all">全部分类</option>
-          ${filterCategories.map((category) => `<option value="${escapeHTML(category)}"${state.userSiteCategory === category ? " selected" : ""}>${escapeHTML(category)}</option>`).join("")}
-        </select>
-        <span class="workbench-helper">匹配 ${filteredSites.length} / ${managedSites.length}</span>
         <div class="user-sites-manager__actions">
           <button type="button" class="user-page-button user-page-button--secondary" data-action="open-user-settings" ${disabled}>账户设置</button>
           <button type="button" class="user-page-button user-page-button--primary" data-action="open-add-user-site" ${disabled}>+ 添加网站</button>
         </div>
-      </div>
+      </header>
+      <p class="workbench-helper user-sites-manager__status" data-role="sync-status" role="status" aria-live="polite">${escapeHTML(state.sync.message)}</p>
       ${managedSites.length > 0 ? `
+        <div class="user-site-filter">
+          <input
+            class="workbench-input"
+            type="search"
+            name="user-site-filter"
+            data-role="user-site-search"
+            value="${escapeHTML(state.userSiteQuery)}"
+            placeholder="${state.sync.isAdmin ? "搜索网站" : "搜索我的站点"}"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            data-lpignore="true"
+            data-1p-ignore
+          >
+          <select class="workbench-input" data-role="user-site-category-filter">
+            <option value="all">全部分类</option>
+            ${filterCategories.map((category) => `<option value="${escapeHTML(category)}"${state.userSiteCategory === category ? " selected" : ""}>${escapeHTML(category)}</option>`).join("")}
+          </select>
+          <span class="workbench-helper">匹配 ${filteredSites.length} / ${managedSites.length}</span>
+        </div>
         ${filteredSites.length > 0 ? renderUserSitesList({ groups, allSites, managedSites, escapeHTML, renderSiteCard, isAdmin: state.sync.isAdmin, busy: state.sync.busy, previewLimit }) : '<div class="workbench-empty">没有匹配的网站。</div>'}
       ` : `
         <div class="user-sites-empty">
