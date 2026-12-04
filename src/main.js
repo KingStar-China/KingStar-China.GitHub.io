@@ -1038,6 +1038,7 @@ function render(options = {}) {
   document.documentElement.classList.toggle("has-user-modal", state.userSiteModalOpen || Boolean(state.categoryRename) || state.userSettingsOpen || userCategoryModalOpen);
   root.querySelector(".app-shell")?.classList.toggle("is-article-view", state.section === "blog-detail");
   root.querySelector(".app-shell")?.classList.toggle("is-user-view", state.section === "user" || state.section === "login");
+  root.querySelector(".app-shell")?.classList.toggle("is-login-view", state.section === "login");
   refs.themeShelf.classList.toggle("is-expanded", state.themeShelfExpanded);
   refs.themeShelf.innerHTML = renderThemeShelf();
   refs.themeToggle = refs.themeShelf.querySelector('[data-role="theme-toggle"]');
@@ -1047,8 +1048,8 @@ function render(options = {}) {
   refs.sectionTabs.innerHTML = renderSectionTabs();
   refs.toolbar.classList.toggle("toolbar--nav", state.section === "nav");
   refs.summary.textContent = buildSummary();
-  refs.heroSearch.innerHTML = state.section === "nav" || state.section === "blog-list" ? renderHeroSearch() : "";
-  refs.stats.innerHTML = state.section === "user" || state.section === "login" ? "" : state.section === "blog-list" || state.section === "blog-detail" ? renderBlogStats() : renderNavStats();
+  refs.heroSearch.innerHTML = ["nav", "blog-list", "user"].includes(state.section) ? renderHeroSearch() : "";
+  refs.stats.innerHTML = state.section === "login" ? "" : state.section === "user" ? renderUserStats() : state.section === "blog-list" || state.section === "blog-detail" ? renderBlogStats() : renderNavStats();
   refs.toolbar.innerHTML = renderToolbar();
   refs.content.innerHTML = renderContent();
   renderCommandPaletteState({ maintainFocus: state.commandOpen });
@@ -1244,6 +1245,21 @@ function renderNavStats() {
   return [
     createStatCard("站点总数", String(sites.length)),
     createStatCard("当前命中", String(visibleSites.length)),
+    createStatCard("已收藏", String(favoriteCount)),
+    createStatCard("最近打开", String(recentCount)),
+  ].join("");
+}
+
+function renderUserStats() {
+  const managedSites = state.sync.signedIn ? (state.sync.isAdmin ? sites : state.userSites) : [];
+  const managedIds = new Set(managedSites.map((site) => site.id));
+  const matchingCount = getUserSiteGroups(state, managedSites).reduce((count, group) => count + group.sites.length, 0);
+  const favoriteCount = managedSites.filter((site) => state.favorites.has(site.id)).length;
+  const recentCount = state.recent.filter((id) => managedIds.has(id)).length;
+
+  return [
+    createStatCard("站点总数", String(managedSites.length)),
+    createStatCard("当前命中", String(matchingCount)),
     createStatCard("已收藏", String(favoriteCount)),
     createStatCard("最近打开", String(recentCount)),
   ].join("");

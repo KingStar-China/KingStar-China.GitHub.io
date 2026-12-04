@@ -6371,29 +6371,29 @@ html.has-user-modal body {
   overflow: hidden;
 }
 
-.app-shell.is-user-view .hero {
+.app-shell.is-login-view .hero {
   grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
   align-items: center;
   padding: 18px 22px;
 }
 
-.app-shell.is-user-view .hero__copy > .eyebrow,
-.app-shell.is-user-view .hero__summary,
-.app-shell.is-user-view .hero__search,
-.app-shell.is-user-view .stats-grid,
+.app-shell.is-login-view .hero__copy > .eyebrow,
+.app-shell.is-login-view .hero__summary,
+.app-shell.is-login-view .hero__search,
+.app-shell.is-login-view .stats-grid,
 .app-shell.is-user-view .toolbar {
   display: none;
 }
 
-.app-shell.is-user-view .hero__title-row {
+.app-shell.is-login-view .hero__title-row {
   align-items: center;
 }
 
-.app-shell.is-user-view .hero h1 {
+.app-shell.is-login-view .hero h1 {
   font-size: 2.15rem;
 }
 
-.app-shell.is-user-view .hero__aside {
+.app-shell.is-login-view .hero__aside {
   min-width: 0;
 }
 
@@ -6480,11 +6480,15 @@ html.has-user-modal body {
 }
 
 .user-site-filter {
-  grid-template-columns: minmax(220px, 1fr) minmax(170px, 0.32fr) auto;
+  grid-template-columns: minmax(220px, 1fr) minmax(170px, 0.32fr) auto auto;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--surface-soft);
+}
+
+.user-site-filter .workbench-helper {
+  white-space: nowrap;
 }
 
 .user-site-list {
@@ -6707,21 +6711,31 @@ h2.category-title--private { color: #854100; }
   color: #ef8d8d;
 }
 
+@media (max-width: 1000px) {
+  .user-site-filter {
+    grid-template-columns: minmax(0, 1fr) minmax(170px, 0.5fr) auto;
+  }
+
+  .user-site-filter .user-sites-manager__actions {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 760px) {
-  .app-shell.is-user-view .hero {
+  .app-shell.is-login-view .hero {
     grid-template-columns: 1fr;
     padding: 16px;
   }
 
-  .app-shell.is-user-view .hero h1 {
+  .app-shell.is-login-view .hero h1 {
     font-size: 1.75rem;
   }
 
-  .app-shell.is-user-view .hero__aside {
+  .app-shell.is-login-view .hero__aside {
     display: none;
   }
 
-  .app-shell.is-user-view .hero__controls {
+  .app-shell.is-login-view .hero__controls {
     width: 100%;
   }
 
@@ -6750,6 +6764,10 @@ h2.category-title--private { color: #854100; }
 
   .user-site-filter {
     grid-template-columns: 1fr;
+  }
+
+  .user-site-filter .user-sites-manager__actions {
+    grid-column: auto;
   }
 
   .user-site-filter .workbench-helper {
